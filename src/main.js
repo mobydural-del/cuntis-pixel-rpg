@@ -89,7 +89,7 @@ async function init() {
   const moonLight = new THREE.DirectionalLight(0xaac4e2, 1.05);
   moonLight.position.set(85, 130, 75);
   moonLight.castShadow = true;
-  moonLight.shadow.mapSize.set(1024, 1024);
+  moonLight.shadow.mapSize.set(512, 512);
   moonLight.shadow.camera.near = 10;
   moonLight.shadow.camera.far = 360;
   const sd = 85;
@@ -108,7 +108,7 @@ async function init() {
   const lanternLight = new THREE.PointLight(0xffb85c, 9.5, 16, 1.4);
   scene.add(lanternLight);
 
-  // Pre-build portrait registry & enemy battle images
+  // Pre-build portrait registry & enemy battle images (and immediately dispose temp GPU objects!)
   const npcKeys = [
     'carmela',
     'xose',
@@ -121,17 +121,27 @@ async function init() {
     'valenciano',
     'rosa',
     'loteira',
+    'chari',
+    'suso',
   ];
   const portraitCache = {};
   for (const k of npcKeys) {
     const tmp = createCharacterSprite(k);
     portraitCache[k] = tmp.portraitUrl;
+    tmp.texture?.dispose?.();
+    tmp.mesh?.geometry?.dispose?.();
+    tmp.mesh?.material?.emissiveMap?.dispose?.();
+    tmp.mesh?.material?.dispose?.();
   }
 
   const enemySpriteCache = {};
   for (const ek of Object.keys(ENEMIES)) {
     const es = createEnemySprite(ek);
     enemySpriteCache[ek] = es.battleImageUrl;
+    es.texture?.dispose?.();
+    es.mesh?.geometry?.dispose?.();
+    es.mesh?.material?.emissiveMap?.dispose?.();
+    es.mesh?.material?.dispose?.();
   }
 
   // HUD
@@ -390,7 +400,39 @@ async function init() {
     speed: 1.95,
   });
 
-  // 4. Extra strolling villager near Termas & Taberna
+  // 4. CHARI (media melena morena) — paseando entre a Praza da Constitución e a Rúa Colón (onda Charo!)
+  spawnOutdoorNpc({
+    id: 'chari',
+    key: 'chari',
+    name: 'Chari',
+    waypoints: [
+      [-6, -12],
+      [-22, -24],
+      [-45, -78],
+      [-64, -145],
+      [-32, -88],
+      [-10, -24],
+    ],
+    speed: 2.05,
+  });
+
+  // 5. SUSO (calvo con pelo branco nos lados) — paseando pola Rúa Bernardo Sagasta!
+  spawnOutdoorNpc({
+    id: 'suso',
+    key: 'suso',
+    name: 'Suso',
+    waypoints: [
+      [-228.7, -25.1],
+      [-233.8, -3.8],
+      [-237.1, 7.4],
+      [-254.5, -41.6],
+      [-205.2, -72.3],
+      [-181.6, -129.4],
+    ],
+    speed: 1.9,
+  });
+
+  // 6. Extra strolling villager near Termas & Taberna
   spawnOutdoorNpc({
     id: 'maruxa',
     key: 'carmela',
@@ -403,7 +445,7 @@ async function init() {
     speed: 1.5,
   });
 
-  // 5. Extra strolling villager near Mercamas / O Valenciano
+  // 7. Extra strolling villager near Mercamas / O Valenciano
   spawnOutdoorNpc({
     id: 'paco',
     key: 'manolo',
@@ -767,6 +809,7 @@ async function init() {
 
   // Smooth HD-2D camera setup
   const camTargetSmooth = playerPos.clone();
+  const tempDesiredCam = new THREE.Vector3();
   const initialCam = CAMERA_MODES[0];
   camera.position.set(
     playerPos.x,
@@ -781,6 +824,14 @@ async function init() {
 
   function animate() {
     requestAnimationFrame(animate);
+    try {
+      stepFrame();
+    } catch (err) {
+      console.error('Erro nun frame (recuperado):', err);
+    }
+  }
+
+  function stepFrame() {
     const dt = Math.min(clock.getDelta(), 0.08);
     const elapsed = clock.elapsedTime;
     if (interactionCooldown > 0) interactionCooldown = Math.max(0, interactionCooldown - dt);
@@ -1062,13 +1113,12 @@ async function init() {
       world.setCameraDistance(cm.dist);
     }
     camTargetSmooth.lerp(playerPos, 1 - Math.exp(-8 * dt));
-    const desiredCamX = camTargetSmooth.x;
-    const desiredCamY = camTargetSmooth.y + cm.height;
-    const desiredCamZ = camTargetSmooth.z + cm.dist;
-    camera.position.lerp(
-      new THREE.Vector3(desiredCamX, desiredCamY, desiredCamZ),
-      1 - Math.exp(-6.5 * dt)
+    tempDesiredCam.set(
+      camTargetSmooth.x,
+      camTargetSmooth.y + cm.height,
+      camTargetSmooth.z + cm.dist
     );
+    camera.position.lerp(tempDesiredCam, 1 - Math.exp(-6.5 * dt));
     camera.lookAt(camTargetSmooth.x, camTargetSmooth.y + 1.15, camTargetSmooth.z);
 
     if (pixelMap?.isOpen()) {

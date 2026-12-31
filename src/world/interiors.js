@@ -1304,17 +1304,28 @@ export function createInteriorsManager(scene, createCharacterSprite) {
   skirt.position.set(0, -0.06, 0);
   interiorsRoot.add(skirt);
 
-  const tex = buildInteriorTextures();
+  let tex = null;
+  let oakMat = null;
+  let darkStoneMat = null;
+  let warmStoneMat = null;
+  let brassMat = null;
+  let ironMat = null;
+  let creamMat = null;
+  let waxMat = null;
   const rooms = new Map();
   let activeId = null;
 
-  const oakMat = new THREE.MeshStandardMaterial({ map: tex.darkOak, roughness: 0.82, metalness: 0.05 });
-  const darkStoneMat = new THREE.MeshStandardMaterial({ map: tex.stoneWall, color: 0x9b9ba6, roughness: 0.92 });
-  const warmStoneMat = new THREE.MeshStandardMaterial({ map: tex.stoneWall, color: 0xc2b8ac, roughness: 0.9 });
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0xcfa042, roughness: 0.45, metalness: 0.65 });
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a2c36, roughness: 0.65, metalness: 0.55 });
-  const creamMat = new THREE.MeshStandardMaterial({ color: 0xe6dec8, roughness: 0.9 });
-  const waxMat = new THREE.MeshStandardMaterial({ color: 0xf5ebd0, roughness: 0.85 });
+  function ensureSharedAssets() {
+    if (tex) return;
+    tex = buildInteriorTextures();
+    oakMat = new THREE.MeshStandardMaterial({ map: tex.darkOak, roughness: 0.82, metalness: 0.05 });
+    darkStoneMat = new THREE.MeshStandardMaterial({ map: tex.stoneWall, color: 0x9b9ba6, roughness: 0.92 });
+    warmStoneMat = new THREE.MeshStandardMaterial({ map: tex.stoneWall, color: 0xc2b8ac, roughness: 0.9 });
+    brassMat = new THREE.MeshStandardMaterial({ color: 0xcfa042, roughness: 0.45, metalness: 0.65 });
+    ironMat = new THREE.MeshStandardMaterial({ color: 0x2a2c36, roughness: 0.65, metalness: 0.55 });
+    creamMat = new THREE.MeshStandardMaterial({ color: 0xe6dec8, roughness: 0.9 });
+    waxMat = new THREE.MeshStandardMaterial({ color: 0xf5ebd0, roughness: 0.85 });
+  }
 
   // --------------------------------------------------------------------------
   // 1. CASA DO CONCELLO (Municipal Hall)
@@ -3118,7 +3129,7 @@ export function createInteriorsManager(scene, createCharacterSprite) {
     addFramedPoster(5.79, -1.55, -Math.PI / 2);
     addFramedPoster(5.79, 1.15, -Math.PI / 2);
 
-    // Security counter & glass partition (mampara) centered in front of Carme (z = -2.3)
+    // Security counter & glass partition (mampara) centered in front of Charo (z = -2.3)
     const counterZ = -1.42;
     makeBox(5.2, 0.94, 0.84, loteriaBlueMat, 0, 0.47, counterZ, group);
     // Warm wood front accent panels & gold trim strips
@@ -3177,7 +3188,7 @@ export function createInteriorsManager(scene, createCharacterSprite) {
     glassCenterTop.renderOrder = 2;
     group.add(glassCenterTop);
 
-    // Rows of hanging pixel-art décimos behind the outer glass wings (keeping Carme completely clear!)
+    // Rows of hanging pixel-art décimos behind the outer glass wings (keeping Charo completely clear!)
     const wingDecimosMat = new THREE.MeshStandardMaterial({ map: tex.decimosRackTex, roughness: 0.72 });
     const leftDecimos = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.92), wingDecimosMat);
     leftDecimos.position.set(-2.06, 1.88, counterZ - 0.02);
@@ -3269,7 +3280,7 @@ export function createInteriorsManager(scene, createCharacterSprite) {
     registerNpc(npcs, createCharacterSprite, {
       id: 'loteira',
       characterKey: 'loteira',
-      name: 'Carme',
+      name: 'Charo',
       x: 0,
       y: 0,
       z: -2.3,
@@ -3298,19 +3309,28 @@ export function createInteriorsManager(scene, createCharacterSprite) {
     });
   }
 
-  buildConcello();
-  buildIglesia();
-  buildTaberna();
-  buildTermas();
-  buildBarberiaPaco();
-  buildMercamas();
-  buildValenciano();
-  buildReboredo();
-  buildLoteria();
+  const roomBuilders = {
+    concello: buildConcello,
+    iglesia: buildIglesia,
+    taberna: buildTaberna,
+    termas: buildTermas,
+    barberia_paco: buildBarberiaPaco,
+    mercamas: buildMercamas,
+    valenciano: buildValenciano,
+    reboredo: buildReboredo,
+    loteria: buildLoteria,
+  };
 
   function enter(id) {
-    const room = rooms.get(id);
-    if (!room) return null;
+    let room = rooms.get(id);
+    if (!room) {
+      const builder = roomBuilders[id];
+      if (!builder) return null;
+      ensureSharedAssets();
+      builder();
+      room = rooms.get(id);
+      if (!room) return null;
+    }
     for (const [k, r] of rooms.entries()) {
       r.group.visible = k === id;
     }

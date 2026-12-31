@@ -253,7 +253,7 @@ const PAL = {
   maruxaHair: '#7d8191',
   maruxaHairSh: '#505363',
 
-  // Carme da Meiga da Burga (loteira) — official Loterías royal-blue blazer, white blouse, gold star brooch, golden décimo
+  // Charo da Meiga da Burga (loteira) — official Loterías royal-blue blazer, white blouse, gold star brooch, golden décimo
   loteriaBlueHi: '#296ec4',
   loteriaBlue: '#174a8a',
   loteriaBlueSh: '#0f3263',
@@ -269,6 +269,43 @@ const PAL = {
   ticketGoldSh: '#ba8320',
   ticketRed: '#cf3838',
   smileLip: '#b05d56',
+
+  // Chari — media melena moreno, soft terracotta cardigan/rain jacket, cream scarf, dark trousers
+  chariHairHi: '#5e4238',
+  chariHair: '#47312a',
+  chariHairSh: '#2e1f1b',
+  chariCoatHi: '#d47c63',
+  chariCoat: '#b35c47',
+  chariCoatSh: '#853c33',
+  chariCoatDk: '#592626',
+  chariScarfHi: '#faf4e6',
+  chariScarf: '#e8dcc5',
+  chariScarfSh: '#bfae93',
+  chariTeeHi: '#6b7d8f',
+  chariTee: '#4e5d6c',
+  chariTrousersHi: '#424256',
+  chariTrousers: '#2a2a38',
+  chariTrousersSh: '#1a1a26',
+  chariShoe: '#3a2621',
+
+  // Suso — calvo con un pouco de pelo branco, warm olive-brown tweed jacket, light shirt, dark trousers
+  skinShine: '#fce5cf',
+  susoHairHi: '#f0f4f8',
+  susoHair: '#dce2e8',
+  susoHairSh: '#b4bec8',
+  susoHairDk: '#8a95a3',
+  tweedHi: '#9e8f65',
+  tweed: '#786b49',
+  tweedSh: '#544a32',
+  tweedDk: '#383121',
+  tweedFleck: '#8c7250',
+  susoShirtHi: '#f5f2ea',
+  susoShirt: '#dfd9cc',
+  susoShirtSh: '#bfb7a6',
+  susoTrousersHi: '#454b54',
+  susoTrousers: '#2d3138',
+  susoTrousersSh: '#1c1f26',
+  susoShoe: '#36261d',
 };
 
 const sheetCache = new Map();
@@ -1561,7 +1598,7 @@ const CHAR_CONFIGS = {
   },
 
   loteira: {
-    name: 'Carme (Meiga da Burga)',
+    name: 'Charo (A Meiga da Burga)',
     outline: OUTLINE_DARK,
     hairHi: PAL.carmeHairHi,
     hair: PAL.carmeHair,
@@ -1681,6 +1718,274 @@ const CHAR_CONFIGS = {
         g.px(5, 19 + dy, PAL.blouseHi);
         g.px(4, 20 + dy, PAL.ticketRed);
         g.glow(3, 17 + dy, PAL.ticketGoldHi);
+      }
+    },
+  },
+
+  chari: {
+    name: 'Chari',
+    outline: OUTLINE_WARM,
+    hairHi: PAL.chariHairHi,
+    hair: PAL.chariHair,
+    hairSh: PAL.chariHairSh,
+    longSkirt: false,
+    legHi: PAL.chariTrousersHi,
+    legColor: PAL.chariTrousers,
+    legSh: PAL.chariTrousersSh,
+    shoeColor: PAL.chariShoe,
+    drawHeadExtra(g, dir, bob) {
+      const dy = bob;
+      if (dir === 0) {
+        // Distinct shoulder-length dark brunette hair (media melena moreno) framing both sides
+        g.hline(8, 4 + dy, 8, PAL.chariHairHi);
+        g.rect(7, 5 + dy, 10, 3, PAL.chariHair);
+        g.hline(9, 5 + dy, 5, PAL.chariHairHi);
+        g.px(11, 5 + dy, PAL.chariHairSh); // Soft center-left part
+        g.px(8, 7 + dy, PAL.chariHair);
+        g.px(14, 7 + dy, PAL.chariHairHi);
+        g.px(15, 7 + dy, PAL.chariHair);
+        // Side locks cascading down past jaw to the shoulders (y=7..16)
+        g.rect(6, 7 + dy, 2, 10, PAL.chariHairSh);
+        g.rect(16, 7 + dy, 2, 10, PAL.chariHair);
+        g.vline(5, 11 + dy, 5, PAL.chariHairSh);
+        g.vline(18, 11 + dy, 5, PAL.chariHair);
+        g.vline(17, 9 + dy, 6, PAL.chariHairHi);
+        g.px(7, 15 + dy, PAL.chariHair);
+        g.px(6, 16 + dy, PAL.chariHairSh);
+        g.px(16, 15 + dy, PAL.chariHairHi);
+        g.px(17, 16 + dy, PAL.chariHairSh);
+        g.px(5, 16 + dy, PAL.chariHairSh);
+        g.px(18, 16 + dy, PAL.chariHairSh);
+        // Warm smile
+        g.hline(11, 11 + dy, 2, PAL.smileLip);
+        // Cozy cream scarf collar tucked between shoulder-length hair locks
+        g.rect(8, 13 + dy, 8, 2, PAL.chariScarf);
+        g.hline(9, 13 + dy, 6, PAL.chariScarfHi);
+        g.hline(8, 14 + dy, 8, PAL.chariScarfSh);
+      } else if (dir === 3) {
+        // Back view: unmistakable full shoulder-length brunette curtain (y=4..17)
+        g.hline(8, 4 + dy, 8, PAL.chariHairHi);
+        g.rect(7, 5 + dy, 10, 11, PAL.chariHair);
+        g.rect(6, 9 + dy, 12, 7, PAL.chariHair);
+        g.vline(5, 12 + dy, 4, PAL.chariHairSh);
+        g.vline(18, 12 + dy, 4, PAL.chariHair);
+        g.hline(8, 6 + dy, 8, PAL.chariHairHi);
+        g.hline(7, 11 + dy, 10, PAL.chariHairHi);
+        g.rect(6, 14 + dy, 12, 2, PAL.chariHairSh);
+        g.hline(6, 16 + dy, 3, PAL.chariHairSh);
+        g.hline(10, 16 + dy, 4, PAL.chariHairSh);
+        g.hline(15, 16 + dy, 3, PAL.chariHairSh);
+        // Slight cream scarf peek at shoulder edges
+        g.px(7, 13 + dy, PAL.chariScarf);
+        g.px(16, 13 + dy, PAL.chariScarfHi);
+      } else {
+        // Side profile (left-facing base, right mirrors): media melena draping to shoulder
+        g.hline(9, 4 + dy, 6, PAL.chariHairHi);
+        g.rect(8, 5 + dy, 8, 3, PAL.chariHair);
+        g.px(8, 7 + dy, PAL.chariHairHi);
+        // Thin framing lock behind eye down to shoulder + full back curtain
+        g.vline(11, 7 + dy, 8, PAL.chariHair);
+        g.rect(12, 7 + dy, 4, 9, PAL.chariHair);
+        g.vline(16, 9 + dy, 7, PAL.chariHair);
+        g.rect(13, 12 + dy, 3, 4, PAL.chariHairSh);
+        g.vline(14, 7 + dy, 5, PAL.chariHairHi);
+        g.px(12, 16 + dy, PAL.chariHairSh);
+        g.px(14, 16 + dy, PAL.chariHairSh);
+        g.px(15, 16 + dy, PAL.chariHairSh);
+        g.px(8, 11 + dy, PAL.smileLip);
+        // Cream scarf peeking at front neck
+        g.rect(8, 13 + dy, 4, 2, PAL.chariScarfHi);
+        g.px(8, 14 + dy, PAL.chariScarfSh);
+      }
+    },
+    drawBody(g, dir, frame, bob) {
+      const dy = bob;
+      const swing = frame === 1 ? -1 : frame === 3 ? 1 : 0;
+      if (dir === 0 || dir === 3) {
+        // Soft terracotta everyday cardigan / cozy rain jacket
+        g.rect(7, 15 + dy, 10, 6, PAL.chariCoat);
+        g.rect(6, 20 + dy, 12, 5, PAL.chariCoat);
+        g.vline(16, 15 + dy, 5, PAL.chariCoatHi);
+        g.vline(17, 20 + dy, 4, PAL.chariCoatHi);
+        g.vline(7, 15 + dy, 5, PAL.chariCoatSh);
+        g.vline(6, 20 + dy, 5, PAL.chariCoatSh);
+        g.hline(6, 24 + dy, 12, PAL.chariCoatDk);
+        // Arms swinging gently
+        g.rect(5, 16 + dy + (swing > 0 ? 1 : 0), 2, 4, PAL.chariCoatSh);
+        g.px(5, 20 + dy + (swing > 0 ? 1 : 0), PAL.skin);
+        g.rect(17, 16 + dy + (swing < 0 ? 1 : 0), 2, 4, PAL.chariCoatHi);
+        g.px(18, 20 + dy + (swing < 0 ? 1 : 0), PAL.skinHi);
+        if (dir === 0) {
+          // Inner slate-blue top peeking inside open cardigan
+          g.rect(10, 15 + dy, 4, 9, PAL.chariTee);
+          g.vline(12, 15 + dy, 8, PAL.chariTeeHi);
+          // Cardigan edges + warm wooden buttons
+          g.vline(9, 15 + dy, 9, PAL.chariCoatSh);
+          g.vline(14, 15 + dy, 9, PAL.chariCoatHi);
+          g.px(9, 18 + dy, PAL.chariScarfHi);
+          g.px(9, 21 + dy, PAL.chariScarf);
+          // Hanging cozy cream scarf tail on left chest
+          g.rect(12, 15 + dy, 2, 5, PAL.chariScarf);
+          g.vline(13, 15 + dy, 4, PAL.chariScarfHi);
+          g.px(12, 20 + dy, PAL.chariScarfSh);
+          g.px(13, 20 + dy, PAL.chariScarfHi);
+          // Subtle coat pocket hems
+          g.hline(7, 21 + dy, 2, PAL.chariCoatSh);
+          g.hline(15, 21 + dy, 2, PAL.chariCoatSh);
+        } else {
+          // Clean back seam & waist belt tab
+          g.vline(11, 16 + dy, 8, PAL.chariCoatSh);
+          g.vline(12, 16 + dy, 8, PAL.chariCoatHi);
+          g.hline(8, 20 + dy, 8, PAL.chariCoatDk);
+          g.hline(9, 20 + dy, 6, PAL.chariCoatSh);
+        }
+      } else {
+        // Side profile
+        g.rect(8, 15 + dy, 8, 6, PAL.chariCoat);
+        g.rect(7, 20 + dy, 10, 5, PAL.chariCoat);
+        g.vline(15, 15 + dy, 5, PAL.chariCoatHi);
+        g.vline(7, 20 + dy, 5, PAL.chariCoatSh);
+        g.hline(7, 24 + dy, 10, PAL.chariCoatDk);
+        // Cream scarf front drape
+        g.rect(7, 15 + dy, 2, 4, PAL.chariScarf);
+        g.px(7, 15 + dy, PAL.chariScarfHi);
+        g.px(8, 19 + dy, PAL.chariScarfSh);
+        // Swinging arm
+        const ax = 10 + (swing < 0 ? 1 : swing > 0 ? -1 : 0);
+        g.rect(ax, 17 + dy, 2, 4, PAL.chariCoatSh);
+        g.px(ax, 21 + dy, PAL.skin);
+      }
+    },
+  },
+
+  suso: {
+    name: 'Suso',
+    outline: OUTLINE_DARK,
+    hairHi: PAL.susoHairHi,
+    hair: PAL.susoHair,
+    hairSh: PAL.susoHairSh,
+    longSkirt: false,
+    legHi: PAL.susoTrousersHi,
+    legColor: PAL.susoTrousers,
+    legSh: PAL.susoTrousersSh,
+    shoeColor: PAL.susoShoe,
+    drawHeadExtra(g, dir, bob) {
+      const dy = bob;
+      if (dir === 0) {
+        // Distinct shiny bald top of head (skin-tone dome!)
+        g.hline(9, 4 + dy, 6, PAL.skinHi);
+        g.rect(8, 5 + dy, 8, 2, PAL.skin);
+        g.px(12, 5 + dy, PAL.skinShine);
+        g.px(13, 5 + dy, PAL.skinShine);
+        g.px(11, 4 + dy, PAL.skinShine);
+        g.px(8, 5 + dy, PAL.skinSh);
+        // Neat side tufts of white/silver hair (un pouco de pelo branco)
+        g.rect(6, 8 + dy, 2, 3, PAL.susoHairSh);
+        g.px(7, 8 + dy, PAL.susoHair);
+        g.rect(16, 8 + dy, 2, 3, PAL.susoHair);
+        g.px(16, 8 + dy, PAL.susoHairHi);
+        g.px(17, 10 + dy, PAL.susoHairSh);
+        // Friendly silver-white eyebrows above eyes (eyes at y=9..10)
+        g.hline(8, 8 + dy, 3, PAL.susoHair);
+        g.hline(13, 8 + dy, 3, PAL.susoHairHi);
+        // Warm friendly smile
+        g.hline(11, 11 + dy, 2, PAL.skinDk);
+        // Light shirt collar peeking under tweed jacket
+        g.rect(8, 13 + dy, 8, 2, PAL.susoShirtHi);
+        g.px(8, 14 + dy, PAL.tweed);
+        g.px(15, 14 + dy, PAL.tweedHi);
+      } else if (dir === 3) {
+        // Back view: unmistakable shiny bald dome over horseshoe white/silver fringe
+        g.hline(9, 4 + dy, 6, PAL.skinHi);
+        g.rect(8, 5 + dy, 8, 4, PAL.skin);
+        g.px(12, 5 + dy, PAL.skinShine);
+        g.px(13, 5 + dy, PAL.skinShine);
+        g.vline(8, 6 + dy, 3, PAL.skinSh);
+        // Neat white/silver fringe wrapping ear-to-ear around the back
+        g.rect(6, 8 + dy, 2, 3, PAL.susoHairSh);
+        g.rect(16, 8 + dy, 2, 3, PAL.susoHair);
+        g.rect(7, 9 + dy, 10, 3, PAL.susoHair);
+        g.hline(8, 9 + dy, 8, PAL.susoHairHi);
+        g.hline(8, 11 + dy, 8, PAL.susoHairSh);
+        g.px(7, 11 + dy, PAL.susoHairDk);
+        g.px(16, 11 + dy, PAL.susoHairDk);
+        g.hline(8, 13 + dy, 8, PAL.tweedSh);
+      } else {
+        // Side profile (left-facing base, right mirrors): bald forehead/crown + white back fringe
+        g.hline(9, 4 + dy, 5, PAL.skinHi);
+        g.rect(8, 5 + dy, 7, 2, PAL.skin);
+        g.px(11, 5 + dy, PAL.skinShine);
+        g.px(12, 5 + dy, PAL.skinShine);
+        // Friendly silver eyebrow
+        g.hline(8, 8 + dy, 2, PAL.susoHair);
+        // Neat side/back fringe of white/silver hair behind temple & nape
+        g.rect(12, 8 + dy, 4, 3, PAL.susoHair);
+        g.px(11, 9 + dy, PAL.susoHairSh);
+        g.px(13, 8 + dy, PAL.susoHairHi);
+        g.rect(13, 10 + dy, 3, 2, PAL.susoHairSh);
+        g.px(15, 9 + dy, PAL.susoHair);
+        // Light collar under tweed jacket
+        g.rect(8, 13 + dy, 7, 2, PAL.susoShirtHi);
+        g.px(11, 14 + dy, PAL.tweed);
+      }
+    },
+    drawBody(g, dir, frame, bob) {
+      const dy = bob;
+      const swing = frame === 1 ? -1 : frame === 3 ? 1 : 0;
+      if (dir === 0 || dir === 3) {
+        // Friendly warm olive/brown tweed jacket
+        g.rect(6, 15 + dy, 12, 9, PAL.tweed);
+        g.vline(17, 15 + dy, 8, PAL.tweedHi);
+        g.vline(6, 15 + dy, 9, PAL.tweedSh);
+        g.hline(6, 23 + dy, 12, PAL.tweedDk);
+        // Subtle tweed weave flecks
+        g.px(8, 17 + dy, PAL.tweedFleck);
+        g.px(15, 19 + dy, PAL.tweedFleck);
+        g.px(8, 21 + dy, PAL.tweedHi);
+        g.px(14, 22 + dy, PAL.tweedFleck);
+        // Arms
+        g.rect(5, 16 + dy + (swing > 0 ? 1 : 0), 2, 4, PAL.tweedSh);
+        g.px(5, 20 + dy + (swing > 0 ? 1 : 0), PAL.skin);
+        g.rect(17, 16 + dy + (swing < 0 ? 1 : 0), 2, 4, PAL.tweedHi);
+        g.px(18, 20 + dy + (swing < 0 ? 1 : 0), PAL.skinHi);
+        if (dir === 0) {
+          // Light open-collar shirt inside jacket
+          g.rect(10, 15 + dy, 4, 8, PAL.susoShirt);
+          g.vline(12, 15 + dy, 7, PAL.susoShirtHi);
+          g.px(11, 17 + dy, PAL.susoShirtSh);
+          g.px(11, 20 + dy, PAL.susoShirtSh);
+          // Tweed lapels & horn buttons
+          g.line(9, 15 + dy, 10, 19 + dy, PAL.tweedHi);
+          g.line(14, 15 + dy, 13, 19 + dy, PAL.tweedHi);
+          g.px(10, 21 + dy, PAL.tweedDk);
+          g.px(13, 21 + dy, PAL.tweedDk);
+          // Light pocket square tucked into breast pocket
+          g.hline(14, 17 + dy, 2, PAL.susoShirtHi);
+          // Flap pockets
+          g.hline(7, 21 + dy, 2, PAL.tweedDk);
+          g.hline(15, 21 + dy, 2, PAL.tweedDk);
+        } else {
+          // Clean jacket back vent & shoulder seam
+          g.vline(11, 15 + dy, 8, PAL.tweedSh);
+          g.vline(12, 15 + dy, 8, PAL.tweedHi);
+          g.px(10, 18 + dy, PAL.tweedFleck);
+          g.px(14, 19 + dy, PAL.tweedFleck);
+          g.hline(8, 21 + dy, 8, PAL.tweedDk);
+        }
+      } else {
+        // Side profile
+        g.rect(7, 15 + dy, 10, 9, PAL.tweed);
+        g.vline(16, 15 + dy, 8, PAL.tweedHi);
+        g.vline(7, 15 + dy, 9, PAL.tweedSh);
+        g.hline(7, 23 + dy, 10, PAL.tweedDk);
+        g.px(13, 18 + dy, PAL.tweedFleck);
+        g.px(12, 21 + dy, PAL.tweedFleck);
+        // Light shirt front edge
+        g.rect(7, 15 + dy, 2, 5, PAL.susoShirtHi);
+        // Swinging arm
+        const ax = 10 + (swing < 0 ? 1 : swing > 0 ? -1 : 0);
+        g.rect(ax, 17 + dy, 2, 4, PAL.tweedSh);
+        g.px(ax, 21 + dy, PAL.skin);
       }
     },
   },
@@ -1832,6 +2137,8 @@ function buildPortraitUrl(characterKey) {
     rosa: ['#291722', '#452436', '#dfd2bc', '#8a2b3d'],
     maruxa: ['#152033', '#233654', '#d4a359', '#4a6899'],
     loteira: ['#0c2345', '#153b73', '#ffcf4d', '#1d5ca8'],
+    chari: ['#261921', '#3d2631', '#e09a7a', '#6e3a38'],
+    suso: ['#1e211b', '#31362b', '#c9b47a', '#595238'],
   };
   const [bgDark, bgMid, frameGold, frameShade] = bgThemes[key];
 
@@ -2147,6 +2454,103 @@ function buildPortraitUrl(characterKey) {
     fg.px(41, 34, PAL.ticketGoldHi);
     fg.hline(37, 38, 5, PAL.loteriaBlue);
     fg.hline(37, 41, 5, PAL.ticketRed);
+  } else if (key === 'chari') {
+    // Cozy terracotta cardigan/rain jacket + cream scarf + dark slate inner tee
+    fg.ellipse(24, 42, 16, 11, PAL.chariCoat);
+    fg.ellipse(29, 41, 8, 9, PAL.chariCoatHi);
+    fg.ellipse(15, 42, 6, 9, PAL.chariCoatSh);
+    fg.rect(19, 34, 10, 12, PAL.chariTee);
+    fg.vline(24, 34, 11, PAL.chariTeeHi);
+    fg.line(18, 34, 20, 44, PAL.chariCoatSh);
+    fg.line(30, 34, 28, 44, PAL.chariCoatHi);
+    // Warm cream scarf wrapped snugly with loose hanging end
+    fg.rect(16, 30, 16, 5, PAL.chariScarf);
+    fg.hline(17, 30, 14, PAL.chariScarfHi);
+    fg.hline(16, 34, 16, PAL.chariScarfSh);
+    fg.rect(25, 34, 5, 10, PAL.chariScarf);
+    fg.vline(29, 34, 9, PAL.chariScarfHi);
+    fg.hline(25, 43, 5, PAL.chariScarfSh);
+    fg.px(26, 44, PAL.chariScarfHi);
+    fg.px(28, 44, PAL.chariScarfHi);
+    // Gentle coat button
+    fg.px(19, 39, PAL.chariScarfHi);
+    fg.px(19, 43, PAL.chariScarf);
+    // Warm friendly smile
+    fg.px(21, 25, PAL.smileLip);
+    fg.hline(22, 26, 4, PAL.smileLip);
+    fg.px(26, 25, PAL.smileLip);
+    // Distinct media melena moreno (#2e1f1b / #47312a / #5e4238) down to shoulders
+    fg.ellipse(24, 11, 11, 5, PAL.chariHair);
+    fg.ellipse(27, 9, 6, 3, PAL.chariHairHi);
+    // Left shoulder-length framing cascade
+    fg.rect(12, 12, 5, 22, PAL.chariHairSh);
+    fg.rect(14, 13, 3, 20, PAL.chariHair);
+    fg.rect(10, 26, 5, 9, PAL.chariHairSh);
+    fg.hline(10, 35, 6, PAL.chariHairSh);
+    // Right shoulder-length framing cascade
+    fg.rect(31, 12, 5, 22, PAL.chariHair);
+    fg.rect(31, 13, 2, 20, PAL.chariHairHi);
+    fg.rect(33, 26, 5, 9, PAL.chariHair);
+    fg.rect(35, 27, 3, 8, PAL.chariHairSh);
+    fg.hline(32, 35, 6, PAL.chariHairSh);
+    // Soft parted forehead bangs
+    fg.rect(16, 11, 6, 5, PAL.chariHair);
+    fg.rect(24, 10, 7, 5, PAL.chariHairHi);
+    fg.vline(22, 9, 5, PAL.chariHairSh);
+  } else if (key === 'suso') {
+    // Friendly warm olive-brown tweed jacket + light open-collar shirt + pocket square
+    fg.ellipse(24, 42, 16, 11, PAL.tweed);
+    fg.ellipse(29, 41, 8, 9, PAL.tweedHi);
+    fg.ellipse(15, 42, 6, 9, PAL.tweedSh);
+    // Tweed weave flecks
+    for (const [tx, ty] of [
+      [13, 38],
+      [16, 42],
+      [31, 38],
+      [34, 41],
+      [11, 43],
+      [29, 44],
+    ]) {
+      fg.px(tx, ty, PAL.tweedFleck);
+    }
+    // Crisp light shirt V-front & collar
+    fg.rect(19, 30, 10, 6, PAL.susoShirtHi);
+    fg.rect(20, 35, 8, 10, PAL.susoShirt);
+    fg.vline(24, 34, 11, PAL.susoShirtHi);
+    fg.px(23, 38, PAL.susoShirtSh);
+    fg.px(23, 42, PAL.susoShirtSh);
+    // Tweed jacket lapels & horn buttons
+    fg.line(17, 31, 21, 43, PAL.tweedHi);
+    fg.line(16, 32, 20, 44, PAL.tweedSh);
+    fg.line(31, 31, 27, 43, PAL.tweedHi);
+    fg.line(32, 32, 28, 44, PAL.tweedSh);
+    fg.px(21, 43, PAL.tweedDk);
+    fg.px(26, 43, PAL.tweedDk);
+    // Folded cream pocket square
+    fg.rect(30, 38, 5, 2, PAL.susoShirtHi);
+    fg.hline(30, 40, 5, PAL.tweedDk);
+    // Distinct shiny bald top of head (bare skin dome up to y=9, above eyes at y=18..21)
+    fg.ellipse(24, 13, 9, 4, PAL.skin);
+    fg.ellipse(27, 11, 5, 2, PAL.skinHi);
+    fg.hline(25, 10, 4, PAL.skinShine);
+    fg.hline(26, 11, 3, PAL.skinShine);
+    fg.vline(16, 12, 5, PAL.skinSh);
+    // Neat white/silver side hair fringe (un pouco de pelo branco) around ears & temples
+    fg.rect(13, 16, 3, 9, PAL.susoHairSh);
+    fg.rect(14, 17, 2, 6, PAL.susoHair);
+    fg.px(14, 15, PAL.susoHair);
+    fg.px(15, 24, PAL.susoHairDk);
+    fg.rect(32, 16, 3, 9, PAL.susoHair);
+    fg.rect(33, 17, 2, 6, PAL.susoHairHi);
+    fg.px(33, 15, PAL.susoHairHi);
+    fg.px(32, 24, PAL.susoHairSh);
+    // Friendly silver-white eyebrows cleanly above eyes (eyes at y=18..21)
+    fg.hline(17, 16, 5, PAL.susoHair);
+    fg.hline(26, 16, 5, PAL.susoHairHi);
+    // Warm friendly smile
+    fg.px(21, 25, PAL.skinDk);
+    fg.hline(22, 26, 4, PAL.skinDk);
+    fg.px(26, 25, PAL.skinDk);
   } else {
     // Alba — sea-teal spa doctor cloak + cream tunic + brass clasp
     fg.ellipse(24, 42, 16, 11, PAL.teal);

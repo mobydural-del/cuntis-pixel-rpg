@@ -78,6 +78,15 @@ export function createHD2DRenderer(container, scene, camera) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
+  renderer.domElement.addEventListener(
+    'webglcontextlost',
+    (e) => {
+      e.preventDefault();
+      console.warn('WebGL context lost — prevented full reload.');
+    },
+    false
+  );
+
   let { internalW, internalH, aspect } = computeInternalDimensions(container);
   renderer.setSize(internalW, internalH, false);
 
@@ -96,12 +105,12 @@ export function createHD2DRenderer(container, scene, camera) {
     activeCamera.updateProjectionMatrix();
   }
 
-  const rtType = renderer.capabilities.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
+  // Use UnsignedByteType for half the FBO VRAM & crash-free mobile/ChromeOS WebGL stability
   const renderTarget = new THREE.WebGLRenderTarget(internalW, internalH, {
     minFilter: THREE.NearestFilter,
     magFilter: THREE.NearestFilter,
     format: THREE.RGBAFormat,
-    type: rtType,
+    type: THREE.UnsignedByteType,
     depthBuffer: true,
     stencilBuffer: false,
   });

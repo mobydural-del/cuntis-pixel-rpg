@@ -242,6 +242,7 @@ export function createInitialGameState() {
       boughtBoots: false,
       boughtCoat: false,
       gotPacoTrim: false,
+      metSuso: false,
     },
     defeatedCount: 0,
   };
@@ -1022,10 +1023,10 @@ export function getNpcDialogue(npcId, state) {
     };
   }
 
-  // --- CARME (Administración de Loterías Nº 1 · A Meiga da Burga, Rúa Colón 4) ---
+  // --- CHARO (Administración de Loterías Nº 1 · A Meiga da Burga, Rúa Colón 4) ---
   if (npcId === 'loteira') {
     return {
-      speaker: 'Carme (A Meiga da Burga)',
+      speaker: 'Charo (A Meiga da Burga)',
       portraitKey: 'loteira',
       pages: [
         {
@@ -1081,7 +1082,7 @@ export function getNpcDialogue(npcId, state) {
               nextPage: 2,
             },
             {
-              label: 'Ata logo, Carme!',
+              label: 'Ata logo, Charo!',
               onSelect: () => ({}),
             },
           ],
@@ -1090,6 +1091,98 @@ export function getNpcDialogue(npcId, state) {
           text: 'Din os maiores que a burga quente de Cuntis gardaba o segredo da boa sorte da vila. Se a Santa Compaña arrefría o manancial, só un farol con aceite bendito pode devolverlle a calor!',
         },
       ],
+      onComplete: () => ({}),
+    };
+  }
+
+  // --- CHARI (Veciña · Praza da Constitución & Rúa Colón) ---
+  if (npcId === 'chari') {
+    return {
+      speaker: 'Chari',
+      portraitKey: 'chari',
+      pages:
+        stage >= 4
+          ? [
+              {
+                text: 'Que ben se pasea agora entre a Praza da Constitución e a Rúa Colón, Brais! Ata este orballo miúdo parece máis doce co vapor quente subindo das Termas.',
+              },
+              {
+                text: 'Vou pasar a saudar a miña amiga Charo á Meiga da Burga, na Rúa Colón, 4, a ver se hoxe nos sorrí un décimo da sorte para celebrar!',
+              },
+              {
+                text: 'Iso si, antes cóntoche o mellor: Paco o Barbeiro xa está na barbería xurando que soubo antes ca ninguén como escorrentaches a Santa Compaña. Non hai segredo en Cuntis que lle dure cinco minutos!',
+              },
+            ]
+          : [
+              {
+                text: 'Boas noites, Brais! Vaites cun orballo... Eu que saín dar unha volta pola Praza da Constitución e a Rúa Colón e xa levo a media melena morena toda humedecida!',
+              },
+              {
+                text: 'Se precisas un pouco de boa sorte para esta noite tan fría, pásate pola Meiga da Burga, na Rúa Colón, 4. A miña amiga Charo sempre ten un décimo que che alegra o día!',
+              },
+              {
+                text: 'E se queres saber o último conto da vila, pregunta por Paco o Barbeiro: entre tesoiras e escuma sabe todos os rumores de Cuntis antes de que saian na praza!',
+              },
+            ],
+      onComplete: () => ({}),
+    };
+  }
+
+  // --- SUSO (Veciño · Rúa Bernardo Sagasta) ---
+  if (npcId === 'suso') {
+    if (!flags.metSuso) {
+      return {
+        speaker: 'Suso',
+        portraitKey: 'suso',
+        pages: [
+          {
+            text:
+              stage >= 4
+                ? 'Boas noites, Brais! Eu sigo co meu paseo de cada serán pola Rúa Bernardo Sagasta, pero hoxe dá gusto: marchou aquela néboa xeada que subía do Río Gallo e da Ponte do Río Gallo!'
+                : 'Boas noites, Brais! Eu baixo pasear pola Rúa Bernardo Sagasta cada serán, pero estes días a néboa xeada que sobe do Río Gallo e da Ponte do Río Gallo ten a toda a veciñanza co corazón nun puño.',
+          },
+          {
+            text:
+              stage >= 4
+                ? 'As Termas de Cuntis volven botar vapor quente como nos mellores tempos! Aínda así, toma esta botella de Auga Termal que levaba de reserva no peto; nunca sobra no camiño.'
+                : 'Cando ata nas Termas de Cuntis arrefría a auga, malo! Mira, levo aquí unha botella de Auga Termal de reserva no peto: cóllea para o camiño, que che vai vir de marabilla.',
+          },
+        ],
+        onComplete(s) {
+          if (!s) return {};
+          if (!s.flags) s.flags = {};
+          if (s.flags.metSuso) return {};
+          s.flags.metSuso = true;
+          addItem(s, 'agua_termal', 1);
+          return {
+            itemsGained: ['agua_termal'],
+            toast: 'Suso deuche unha Auga Termal!',
+          };
+        },
+      };
+    }
+
+    return {
+      speaker: 'Suso',
+      portraitKey: 'suso',
+      pages:
+        stage >= 4
+          ? [
+              {
+                text: 'Que gusto dá volver pasear tranquilo pola Rúa Bernardo Sagasta, Brais! Nin sombra da néboa xeada do Río Gallo nin sustos na Ponte do Río Gallo.',
+              },
+              {
+                text: 'Coas Termas de Cuntis quentes outra vez, toda a vila volveu respirar. Cando queiras botar outro paseo, aquí me atopas!',
+              },
+            ]
+          : [
+              {
+                text: 'Ando aínda polo paseo da Rúa Bernardo Sagasta, Brais. Coida ben esa Auga Termal e ten moito tino se baixas cara ao Río Gallo ou á Ponte do Río Gallo.',
+              },
+              {
+                text: 'A néboa segue moi fría preto das Termas de Cuntis, así que leva o farol ben alto!',
+              },
+            ],
       onComplete: () => ({}),
     };
   }
