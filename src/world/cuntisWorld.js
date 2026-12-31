@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 
-const WORLD_RADIUS = 340;
-const BOUNDS_LIMIT = 310;
+const BOUNDS_LIMIT = 465;
 const CHUNK_SIZE = 100;
 const COLLISION_CELL = 16;
 const FLOOR_HEIGHT = 3.1;
 const RAIN_COUNT = 2600;
-const MAX_WINDOWS = 2000;
-const MAX_TREES = 240;
+const MAX_WINDOWS = 3200;
+const MAX_TREES = 340;
 
 const ROAD_STYLES = {
   trunk: { width: 7.4, surface: 'asphalt', yOff: 0.09 },
@@ -355,6 +354,74 @@ function createProceduralTextureLibrary() {
     };
   }, 3.6);
 
+  const roofTileBright = buildPBRSet(304, (x, y, s, rng) => {
+    const col = x % 8;
+    const row = Math.floor(y / 8);
+    const ly = y % 8;
+    const arc = Math.sin((col / 7) * Math.PI);
+    const seam = col === 0 || ly === 0;
+    const tint = ((row * 11 + Math.floor(x / 8) * 5) & 7) * 3 - 9;
+    const n = (rng() - 0.5) * 10;
+    if (seam) return { r: 88, g: 44, b: 30, rough: 0.66, h: 0.12 };
+    return {
+      r: 174 + arc * 32 + tint + n,
+      g: 84 + arc * 22 + tint * 0.6 + n * 0.6,
+      b: 52 + arc * 10 + n * 0.5,
+      rough: 0.34 + (1 - arc) * 0.20,
+      h: 0.30 + arc * 0.70 - ly * 0.03,
+    };
+  }, 3.7);
+
+  const roofTileAged = buildPBRSet(305, (x, y, s, rng) => {
+    const col = x % 8;
+    const row = Math.floor(y / 8);
+    const ly = y % 8;
+    const arc = Math.sin((col / 7) * Math.PI);
+    const seam = col === 0 || ly === 0;
+    const tint = ((row * 17 + Math.floor(x / 8) * 13) & 7) * 3.5 - 12;
+    const soot = Math.sin(x * 0.58 + row * 0.7) * 7;
+    const n = (rng() - 0.5) * 14;
+    if (seam) return { r: 34, g: 23, b: 21, rough: 0.80, h: 0.10 };
+    return {
+      r: 86 + arc * 16 + tint + soot + n,
+      g: 54 + arc * 11 + tint * 0.65 + soot * 0.7 + n * 0.7,
+      b: 46 + arc * 8 + tint * 0.45 + soot * 0.6 + n * 0.6,
+      rough: 0.50 + (1 - arc) * 0.26,
+      h: 0.25 + arc * 0.70 - ly * 0.035,
+    };
+  }, 3.8);
+
+  const roofTileMossy = buildPBRSet(306, (x, y, s, rng) => {
+    const col = x % 8;
+    const row = Math.floor(y / 8);
+    const ly = y % 8;
+    const arc = Math.sin((col / 7) * Math.PI);
+    const seam = col === 0 || ly === 0;
+    const tint = ((row * 13 + Math.floor(x / 8) * 9) & 7) * 3 - 10;
+    const n = (rng() - 0.5) * 12;
+    const mossCluster =
+      Math.sin(x * 0.31 + y * 0.19) * Math.cos(x * 0.17 - y * 0.29) +
+      (col <= 1 || col === 7 || ly >= 6 ? 0.46 : -0.16) +
+      (rng() - 0.5) * 0.24;
+    if (mossCluster > 0.38) {
+      return {
+        r: 58 + (rng() - 0.5) * 18,
+        g: 98 + (rng() - 0.5) * 26 + (ly >= 6 ? 12 : 0),
+        b: 44 + (rng() - 0.5) * 14,
+        rough: 0.86,
+        h: seam ? 0.42 : 0.62 + rng() * 0.18,
+      };
+    }
+    if (seam) return { r: 44, g: 36, b: 26, rough: 0.78, h: 0.12 };
+    return {
+      r: 112 + arc * 20 + tint + n,
+      g: 66 + arc * 12 + tint * 0.5 + n * 0.6,
+      b: 46 + arc * 8 + n * 0.5,
+      rough: 0.44 + (1 - arc) * 0.24,
+      h: 0.28 + arc * 0.68 - ly * 0.03,
+    };
+  }, 3.9);
+
   const roofSlate = buildPBRSet(404, (x, y, s, rng) => {
     const row = Math.floor(y / 8);
     const lx = (x + (row % 2) * 4) % 8;
@@ -429,7 +496,18 @@ function createProceduralTextureLibrary() {
     };
   }, 3.2);
 
-  return { granite, stucco, roofTile, roofSlate, roofZinc, wetAsphalt, wetCobble };
+  return {
+    granite,
+    stucco,
+    roofTile,
+    roofTileBright,
+    roofTileAged,
+    roofTileMossy,
+    roofSlate,
+    roofZinc,
+    wetAsphalt,
+    wetCobble,
+  };
 }
 
 function createWindowTexture() {
@@ -708,6 +786,66 @@ function addPolylineRibbon(bucket, pts, width, getY, yOff, vScale, color, maxSeg
   }
 }
 
+// ---------- Terrain-hugging polygon area helper ----------
+
+function addAreaPolygon(bucket, pts, getY, yOff, uvScale, color, maxEdgeLen = 28, maxDepth = 3) {
+  const { ring } = stripClosingAndDupes(pts);
+  if (ring.length < 3) return;
+  const contour = ring.map(([px, pz]) => new THREE.Vector2(px, pz));
+  const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+  if (!tris || tris.length === 0) return;
+
+  let maxEdge = 0;
+  for (const [ia, ib, ic] of tris) {
+    const a = ring[ia];
+    const b = ring[ib];
+    const c = ring[ic];
+    maxEdge = Math.max(
+      maxEdge,
+      Math.hypot(b[0] - a[0], b[1] - a[1]),
+      Math.hypot(c[0] - b[0], c[1] - b[1]),
+      Math.hypot(a[0] - c[0], a[1] - c[1])
+    );
+  }
+  const levels =
+    maxEdge > maxEdgeLen
+      ? clamp(Math.ceil(Math.log2(maxEdge / maxEdgeLen)), 0, maxDepth)
+      : 0;
+
+  const up = [0, 1, 0];
+  const emitTri = (p0, p1, p2, depth) => {
+    if (depth > 0) {
+      const m01 = [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5];
+      const m12 = [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5];
+      const m20 = [(p2[0] + p0[0]) * 0.5, (p2[1] + p0[1]) * 0.5];
+      emitTri(p0, m01, m20, depth - 1);
+      emitTri(m01, p1, m12, depth - 1);
+      emitTri(m20, m12, p2, depth - 1);
+      emitTri(m01, m12, m20, depth - 1);
+      return;
+    }
+    const a = [p0[0], getY(p0[0], p0[1]) + yOff, p0[1]];
+    const b = [p1[0], getY(p1[0], p1[1]) + yOff, p1[1]];
+    const c = [p2[0], getY(p2[0], p2[1]) + yOff, p2[1]];
+    const e1x = b[0] - a[0];
+    const e1z = b[2] - a[2];
+    const e2x = c[0] - a[0];
+    const e2z = c[2] - a[2];
+    const ua = [p0[0] / uvScale, p0[1] / uvScale];
+    const ub = [p1[0] / uvScale, p1[1] / uvScale];
+    const uc = [p2[0] / uvScale, p2[1] / uvScale];
+    if (e1z * e2x - e1x * e2z >= 0) {
+      pushTri(bucket, a, b, c, up, up, up, ua, ub, uc, color, color, color);
+    } else {
+      pushTri(bucket, a, c, b, up, up, up, ua, uc, ub, color, color, color);
+    }
+  };
+
+  for (const [ia, ib, ic] of tris) {
+    emitTri(ring[ia], ring[ib], ring[ic], levels);
+  }
+}
+
 // ---------- Main world builder ----------
 
 /**
@@ -721,9 +859,9 @@ export function buildCuntisHD2DWorld(
   worldGroup.name = 'CuntisHD2DWorld';
   scene.add(worldGroup);
 
-  // Moody Galician dusk atmosphere
+  // Moody Galician dusk atmosphere (dynamically clears with zoom via setCameraDistance)
   scene.background = new THREE.Color(0x1a2434);
-  scene.fog = new THREE.FogExp2(0x1e2838, 0.0055);
+  scene.fog = new THREE.FogExp2(0x1e2838, 0.0052);
 
   const sharedUniforms = {
     uTime: { value: 0 },
@@ -785,7 +923,7 @@ export function buildCuntisHD2DWorld(
       geo.computeVertexNormals();
 
       const mat = new THREE.MeshStandardMaterial({
-        color: 0x566470,
+        color: 0x6c7d8c,
         roughness: 0.55,
         metalness: 0.08,
       });
@@ -799,7 +937,7 @@ export function buildCuntisHD2DWorld(
         tex.wrapT = THREE.ClampToEdgeWrapping;
         tex.generateMipmaps = true;
         mat.map = tex;
-        mat.color.setHex(0x8fa0b2);
+        mat.color.setHex(0xaabac9);
         mat.needsUpdate = true;
       });
 
@@ -837,6 +975,27 @@ export function buildCuntisHD2DWorld(
       roughness: 0.65,
       metalness: 0.05,
       normalScale: new THREE.Vector2(1.0, 1.0),
+    }),
+    roofTileBright: new THREE.MeshStandardMaterial({
+      ...pbr.roofTileBright,
+      vertexColors: true,
+      roughness: 0.58,
+      metalness: 0.04,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+    }),
+    roofTileAged: new THREE.MeshStandardMaterial({
+      ...pbr.roofTileAged,
+      vertexColors: true,
+      roughness: 0.72,
+      metalness: 0.03,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+    }),
+    roofTileMossy: new THREE.MeshStandardMaterial({
+      ...pbr.roofTileMossy,
+      vertexColors: true,
+      roughness: 0.78,
+      metalness: 0.02,
+      normalScale: new THREE.Vector2(1.1, 1.1),
     }),
     roofSlate: new THREE.MeshStandardMaterial({
       ...pbr.roofSlate,
@@ -880,11 +1039,42 @@ export function buildCuntisHD2DWorld(
       polygonOffset: true,
       polygonOffsetFactor: -1,
     }),
+    pool: new THREE.MeshStandardMaterial({
+      color: 0x1e6f8c,
+      emissive: 0x105470,
+      emissiveIntensity: 0.9,
+      roughness: 0.06,
+      metalness: 0.35,
+      vertexColors: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+    areaTint: new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.02,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+    areaResidential: new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.02,
+      transparent: true,
+      opacity: 0.07,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
   };
 
   attachRainRippleShader(materials.wetAsphalt, sharedUniforms, false);
   attachRainRippleShader(materials.wetCobble, sharedUniforms, false);
   attachRainRippleShader(materials.river, sharedUniforms, true);
+  attachRainRippleShader(materials.pool, sharedUniforms, true);
 
   // ---------- 4. Wet OSM Roads, Bridges & Río Gallo ----------
   const asphaltBucket = createBucket();
@@ -896,8 +1086,6 @@ export function buildCuntisHD2DWorld(
   for (const road of roads) {
     const pts = road.pts;
     if (!pts || pts.length < 2) continue;
-    const nearCenter = pts.some(([x, z]) => Math.hypot(x, z) < 365);
-    if (!nearCenter) continue;
 
     const style = ROAD_STYLES[road.type] || ROAD_STYLES.residential;
     const isBridge = road.bridge === 'yes';
@@ -923,7 +1111,7 @@ export function buildCuntisHD2DWorld(
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
-      if (Math.hypot(a[0], a[1]) < 320 || Math.hypot(b[0], b[1]) < 320) {
+      if (Math.hypot(a[0], a[1]) < 520 || Math.hypot(b[0], b[1]) < 520) {
         roadSegments.push([a[0], a[1], b[0], b[1], style.width * 0.5 + 1.1]);
       }
     }
@@ -953,15 +1141,16 @@ export function buildCuntisHD2DWorld(
     roadsGroup.add(m);
   }
 
-  // Río Gallo waterway ribbon
+  // Río Gallo waterway ribbons + ALL 28 OSM landuse/water/park areas
   const riverBucket = createBucket();
+  const poolBucket = createBucket();
+  const areasBucket = createBucket();
+  const residentialAreaBucket = createBucket();
   const riverBankPoints = [];
   const waterways = osmData?.waterways || [];
   for (const w of waterways) {
     const pts = w.pts;
     if (!pts || pts.length < 2) continue;
-    const nearCenter = pts.some(([x, z]) => Math.hypot(x, z) < 420);
-    if (!nearCenter) continue;
     addPolylineRibbon(
       riverBucket,
       pts,
@@ -975,16 +1164,65 @@ export function buildCuntisHD2DWorld(
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
-      if (Math.hypot(a[0], a[1]) < 300) {
+      if (Math.hypot(a[0], a[1]) < 490 || Math.hypot(b[0], b[1]) < 490) {
         riverBankPoints.push([a[0], a[1], b[0], b[1]]);
       }
     }
   }
+
+  const AREA_COLORS = {
+    park: [0.32, 0.56, 0.30],
+    recreation_ground: [0.34, 0.58, 0.36],
+    grass: [0.36, 0.54, 0.28],
+    farmland: [0.58, 0.52, 0.30],
+    sports_centre: [0.46, 0.54, 0.62],
+    pitch: [0.24, 0.62, 0.34],
+    playground: [0.72, 0.56, 0.34],
+    cemetery: [0.56, 0.58, 0.62],
+    bandstand: [0.76, 0.72, 0.64],
+    residential: [0.72, 0.68, 0.62],
+  };
+  for (const area of osmData?.areas || []) {
+    const pts = area.pts;
+    if (!pts || pts.length < 3) continue;
+    if (area.kind === 'water') {
+      addAreaPolygon(riverBucket, pts, getGroundY, 0.06, 10, [0.9, 0.96, 1.0], 20, 2);
+    } else if (area.kind === 'swimming_pool') {
+      addAreaPolygon(poolBucket, pts, getGroundY, 0.08, 6, [0.85, 0.98, 1.0], 14, 1);
+    } else if (area.kind === 'residential') {
+      addAreaPolygon(residentialAreaBucket, pts, getGroundY, 0.03, 24, AREA_COLORS.residential, 48, 2);
+    } else {
+      const col = AREA_COLORS[area.kind] || [0.42, 0.50, 0.44];
+      addAreaPolygon(areasBucket, pts, getGroundY, 0.045, 16, col, 34, 2);
+    }
+  }
+
   const riverGeo = bucketToGeometry(riverBucket);
   if (riverGeo) {
     const riverMesh = new THREE.Mesh(riverGeo, materials.river);
     riverMesh.receiveShadow = true;
     roadsGroup.add(riverMesh);
+  }
+  const poolGeo = bucketToGeometry(poolBucket);
+  if (poolGeo) {
+    const poolMesh = new THREE.Mesh(poolGeo, materials.pool);
+    poolMesh.receiveShadow = true;
+    poolMesh.name = 'OSMSwimmingPools';
+    roadsGroup.add(poolMesh);
+  }
+  const areasGeo = bucketToGeometry(areasBucket);
+  if (areasGeo) {
+    const areasMesh = new THREE.Mesh(areasGeo, materials.areaTint);
+    areasMesh.receiveShadow = true;
+    areasMesh.name = 'OSMAreasOverlay';
+    roadsGroup.add(areasMesh);
+  }
+  const resAreasGeo = bucketToGeometry(residentialAreaBucket);
+  if (resAreasGeo) {
+    const resAreasMesh = new THREE.Mesh(resAreasGeo, materials.areaResidential);
+    resAreasMesh.receiveShadow = true;
+    resAreasMesh.name = 'OSMResidentialOverlay';
+    roadsGroup.add(resAreasMesh);
   }
 
   // ---------- 5. Catastro Buildings + Photo Facades + 100×100m Frustum Chunks ----------
@@ -1035,6 +1273,9 @@ export function buildCuntisHD2DWorld(
           granite: createBucket(),
           stucco: createBucket(),
           roofTile: createBucket(),
+          roofTileBright: createBucket(),
+          roofTileAged: createBucket(),
+          roofTileMossy: createBucket(),
           roofSlate: createBucket(),
           roofZinc: createBucket(),
         },
@@ -1092,7 +1333,6 @@ export function buildCuntisHD2DWorld(
       centX /= ring.length;
       centZ /= ring.length;
       const distCenter = Math.hypot(centX, centZ);
-      if (distCenter > WORLD_RADIUS) return null;
       return { bld, ring, origSegIdx, centX, centZ, minX_b, maxX_b, minZ_b, maxZ_b, distCenter };
     })
     .filter(Boolean)
@@ -1252,7 +1492,7 @@ export function buildCuntisHD2DWorld(
       // Instanced warm glowing Galician windows / galerías
       if (
         !isHero &&
-        distCenter < 225 &&
+        distCenter < 450 &&
         segLen >= 3.2 &&
         windowMatrices.length < MAX_WINDOWS
       ) {
@@ -1279,26 +1519,29 @@ export function buildCuntisHD2DWorld(
       }
     }
 
-    // Roof material + color tint
+    // Direct PNOA roof-type material mapping (crisp per-type PBR textures)
     let roofKey = 'roofTile';
-    let roofCol = [0.95, 0.9, 0.88];
+    let roofCol = [0.98, 0.93, 0.90];
     switch (bld.roofType) {
       case 'galicianSlate':
         roofKey = 'roofSlate';
-        roofCol = [0.92, 0.96, 1.0];
+        roofCol = [0.94, 0.97, 1.0];
         break;
       case 'roofZinc':
         roofKey = 'roofZinc';
-        roofCol = [0.9, 0.92, 0.95];
+        roofCol = [0.92, 0.94, 0.98];
         break;
       case 'roofTileMossy':
-        roofCol = [0.76, 0.88, 0.72];
+        roofKey = 'roofTileMossy';
+        roofCol = [0.96, 1.0, 0.94];
         break;
       case 'roofTileAged':
-        roofCol = [0.74, 0.68, 0.64];
+        roofKey = 'roofTileAged';
+        roofCol = [0.96, 0.92, 0.89];
         break;
       case 'roofTileBright':
-        roofCol = [1.05, 0.92, 0.86];
+        roofKey = 'roofTileBright';
+        roofCol = [1.04, 0.98, 0.94];
         break;
       default:
         break;
@@ -1482,7 +1725,7 @@ export function buildCuntisHD2DWorld(
   // ---------- 8. Instanced Warm Streetlamps + Additive Volumetric Mist Cones ----------
   const lampPositions = [];
   const tryAddLamp = (lx, lz, minSpacing = 14) => {
-    if (Math.hypot(lx, lz) > 210) return;
+    if (Math.hypot(lx, lz) > 440) return;
     if (isBlocked(lx, lz, 0.55)) return;
     for (let i = 0; i < lampPositions.length; i++) {
       if (Math.hypot(lx - lampPositions[i][0], lz - lampPositions[i][2]) < minSpacing) {
@@ -1492,10 +1735,12 @@ export function buildCuntisHD2DWorld(
     lampPositions.push([lx, getGroundY(lx, lz), lz]);
   };
 
-  // Hero lamps around Praza da Constitución, Concello, Iglesia, Taberna, Termas, Bridge
+  // Hero lamps around Praza da Constitución, Concello, Iglesia, Taberna, Termas, Shops & Bridge
   [
     [-4.5, 2.5], [4.2, -0.8], [-12.5, 1.0], [-21.5, -9.5], [-31.0, -4.5],
-    [13.5, -3.0], [19.5, -9.2], [32.5, -31.0], [39.5, -36.5],
+    [25.5, 6.0], [31.5, 10.5], [34.5, -15.5],
+    [-112.0, -33.5], [-119.5, -39.0],
+    [-64.5, -148.5], [7.5, -165.5], [-26.0, -241.5], [-15.5, -264.5],
     [-150.5, -135.0], [-157.5, -141.0],
   ].forEach(([lx, lz]) => tryAddLamp(lx, lz, 4.5));
 
@@ -1520,7 +1765,7 @@ export function buildCuntisHD2DWorld(
       if (segLen < 0.5) continue;
       const nx = -(b[1] - a[1]) / segLen;
       const nz = (b[0] - a[0]) / segLen;
-      while (accum <= segLen && lampPositions.length < 95) {
+      while (accum <= segLen && lampPositions.length < 145) {
         const t = accum / segLen;
         const px = a[0] + (b[0] - a[0]) * t + nx * (style.width * 0.5 + 0.9) * side;
         const pz = a[1] + (b[1] - a[1]) * t + nz * (style.width * 0.5 + 0.9) * side;
@@ -1591,7 +1836,7 @@ export function buildCuntisHD2DWorld(
   const treeTransforms = [];
   const tryPlaceTree = (tx, tz) => {
     if (treeTransforms.length >= MAX_TREES) return;
-    if (Math.hypot(tx, tz) > 290) return;
+    if (Math.hypot(tx, tz) > 465) return;
     if (isBlocked(tx, tz, 1.9)) return;
     if (isOnRoad(tx, tz, 1.8)) return;
     for (let i = 0; i < treeTransforms.length; i++) {
@@ -1625,9 +1870,9 @@ export function buildCuntisHD2DWorld(
   }
 
   // Town green outskirts scatter
-  for (let i = 0; i < 420 && treeTransforms.length < MAX_TREES; i++) {
+  for (let i = 0; i < 640 && treeTransforms.length < MAX_TREES; i++) {
     const ang = treeRng() * Math.PI * 2;
-    const rad = 42 + treeRng() * 235;
+    const rad = 42 + treeRng() * 410;
     tryPlaceTree(Math.cos(ang) * rad, Math.sin(ang) * rad);
   }
 
@@ -1709,7 +1954,7 @@ export function buildCuntisHD2DWorld(
   }
 
   // ---------- 10. Moody Overcast Dusk Sky Dome ----------
-  const skyGeo = new THREE.SphereGeometry(560, 16, 12);
+  const skyGeo = new THREE.SphereGeometry(640, 16, 12);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -1749,6 +1994,8 @@ export function buildCuntisHD2DWorld(
     `,
   });
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  skyDome.renderOrder = -1000;
+  skyDome.frustumCulled = false;
   skyDome.name = 'OvercastSkyDome';
   worldGroup.add(skyDome);
 
@@ -1818,13 +2065,13 @@ export function buildCuntisHD2DWorld(
     plaza: { ...findSafeSpawn(0, -2), label: 'Praza da Constitución' },
     concello: { ...findSafeSpawn(-8, 0.5), label: 'Casa do Concello' },
     iglesia: { ...findSafeSpawn(-27, -6), label: 'Igrexa de Santa María de Baños' },
-    taberna: { ...findSafeSpawn(16, -6), label: 'Taberna do Gallo' },
-    termas: { ...findSafeSpawn(36, -34), label: 'Termas de Cuntis' },
-    barberia_paco: { ...findSafeSpawn(32, -16), label: 'Barbería de Paco' },
-    loteria: { ...findSafeSpawn(-66.8, -148.0), label: 'Lotería A Meiga da Burga' },
-    reboredo: { ...findSafeSpawn(5.8, -164.0), label: 'Calzados Reboredo' },
-    valenciano: { ...findSafeSpawn(-28.4, -238.0), label: 'Mesón O Valenciano' },
-    mercamas: { ...findSafeSpawn(-17.8, -262.0), label: 'Supermercado Mercamas' },
+    taberna: { ...findSafeSpawn(28, 8), label: 'Taberna do Gallo' },
+    termas: { ...findSafeSpawn(-116, -36), label: 'Termas de Cuntis' },
+    barberia_paco: { ...findSafeSpawn(36, -18), label: 'Barbería de Paco' },
+    loteria: { ...findSafeSpawn(-66.8, -151.3), label: 'Lotería A Meiga da Burga' },
+    reboredo: { ...findSafeSpawn(5.8, -168.7), label: 'Calzados Reboredo' },
+    valenciano: { ...findSafeSpawn(-28.4, -244.5), label: 'Mesón O Valenciano' },
+    mercamas: { ...findSafeSpawn(-17.8, -268.0), label: 'Supermercado Mercamas' },
     puente: { ...findSafeSpawn(-153.95, -138.4), label: 'Ponte do Río Gallo' },
   };
 
@@ -1922,9 +2169,20 @@ export function buildCuntisHD2DWorld(
   termasSteam.position.set(landmarks.termas.x + 2, landmarks.termas.y + 2.0, landmarks.termas.z - 2);
   worldGroup.add(termasSteam);
 
-  // ---------- 13. Update & Frustum Culling ----------
+  // ---------- 13. Update, Dynamic Zoom Fog & Frustum Culling ----------
   const frustum = new THREE.Frustum();
   const projScreenMatrix = new THREE.Matrix4();
+
+  function setCameraDistance(dist) {
+    if (!Number.isFinite(dist)) return;
+    const t = clamp((dist - 15) / (95 - 15), 0, 1);
+    const eased = t * (2 - t);
+    if (scene.fog && scene.fog.isFogExp2) {
+      scene.fog.density = 0.0052 + (0.0014 - 0.0052) * eased;
+    }
+    const fp = sharedUniforms.uFocusPos.value;
+    skyDome.position.set(fp.x, fp.y, fp.z);
+  }
 
   function update(dt, elapsed, focusPos) {
     const t = typeof elapsed === 'number' ? elapsed : sharedUniforms.uTime.value + (dt || 0);
@@ -1932,6 +2190,7 @@ export function buildCuntisHD2DWorld(
 
     if (focusPos) {
       sharedUniforms.uFocusPos.value.set(focusPos.x, focusPos.y, focusPos.z);
+      skyDome.position.set(focusPos.x, focusPos.y, focusPos.z);
     }
 
     for (const b of beacons) {
@@ -1977,6 +2236,7 @@ export function buildCuntisHD2DWorld(
     isBlocked,
     findSafeSpawn,
     landmarks,
+    setCameraDistance,
     update,
     updateFrustumCulling,
   };

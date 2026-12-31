@@ -27,9 +27,9 @@ const SLICE_STEP = (SLICE_Y_MAX - SLICE_Y_MIN) / (SLICE_COUNT - 1);
 const PLANE_W = 2.0;
 const PLANE_L = 3.6;
 
-const TRAFFIC_RADIUS = 280;
+const TRAFFIC_RADIUS = 430;
 const MIN_ROAD_LENGTH = 35;
-const TARGET_CAR_COUNT = 14;
+const TARGET_CAR_COUNT = 20;
 const RIGHT_LANE_OFFSET = 1.25;
 const BRAKE_DISTANCE = 6.5;
 const CAR_FOLLOW_DISTANCE = 7.4;
@@ -1304,7 +1304,7 @@ function allocateSpawnSlots(tracks, count, rng) {
       }
     }
     if (!addedInPass) {
-      // Fallback if fewer than 14 tracks exist even with capacity caps
+      // Fallback if fewer than target tracks exist even with capacity caps
       const idx = slots.length % tracks.length;
       assignedPerTrack[idx] += 1;
       slots.push({ trackIndex: idx, track: tracks[idx], slotInTrack: assignedPerTrack[idx] - 1 });
@@ -1394,7 +1394,7 @@ function buildCarGroup(variant, assets, index) {
 // ---------- Public Factory ----------
 
 /**
- * Creates 14 pseudo-3D sprite-stacked cars driving smoothly along real Cuntis OSM streets.
+ * Creates 20 pseudo-3D sprite-stacked cars driving smoothly along real Cuntis OSM streets.
  *
  * @param {THREE.Scene} scene
  * @param {Object} osmData - Parsed contents of public/data/cuntis_osm.json
@@ -1420,7 +1420,7 @@ export function createSpriteStackedTraffic(scene, osmData, getGroundY) {
   const tracks = extractDriveableRoads(osmData);
   const slots = allocateSpawnSlots(tracks, TARGET_CAR_COUNT, rng);
 
-  // Balanced authentic Galician fleet: 4 C15 vans, 4 red hatches, 3 blue sedans, 3 taxis
+  // Balanced authentic Galician fleet: 6 C15 vans, 5 red hatches, 5 blue sedans, 4 taxis
   const fleetOrder = [
     'c15_van',
     'red_hatch',
@@ -1436,6 +1436,12 @@ export function createSpriteStackedTraffic(scene, osmData, getGroundY) {
     'c15_van',
     'red_hatch',
     'taxi_cuntis',
+    'blue_sedan',
+    'c15_van',
+    'red_hatch',
+    'taxi_cuntis',
+    'blue_sedan',
+    'c15_van',
   ];
 
   const cars = [];

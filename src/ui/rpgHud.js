@@ -326,17 +326,37 @@ export function createRPGHUD(callbacks = {}) {
     text: 'Mochila',
     title: 'Abrir mochila (I)',
   });
-  const audioBtn = el('button', 'rpg-btn', {
+  const mapBtn = el('button', 'rpg-btn', {
     type: 'button',
-    text: 'Son',
-    title: 'Silenciar son (M)',
+    text: 'Mapa',
+    title: 'Abrir mapa pixel art (M)',
+  });
+  const zoomOutBtn = el('button', 'rpg-btn', {
+    type: 'button',
+    text: '−',
+    title: 'Afastar cámara (- / roda)',
+  });
+  const zoomInBtn = el('button', 'rpg-btn', {
+    type: 'button',
+    text: '+',
+    title: 'Achegar cámara (+ / roda)',
   });
   const camBtn = el('button', 'rpg-btn', {
     type: 'button',
     text: 'Cámara',
-    title: 'Cambiar cámara (C)',
+    title: 'Cambiar ángulo (C)',
   });
-  toolsRow.append(bagBtn, audioBtn, camBtn);
+  const audioBtn = el('button', 'rpg-btn', {
+    type: 'button',
+    text: 'Son',
+    title: 'Silenciar son (N)',
+  });
+  const fsBtn = el('button', 'rpg-btn', {
+    type: 'button',
+    text: '⛶',
+    title: 'Pantalla completa 16:9',
+  });
+  toolsRow.append(bagBtn, mapBtn, zoomOutBtn, zoomInBtn, camBtn, audioBtn, fsBtn);
   questCard.append(questTag, questTitle, questHint, toolsRow);
 
   // --- Aviso temporal (Toast) ---
@@ -548,7 +568,7 @@ export function createRPGHUD(callbacks = {}) {
   function setMuted(muted) {
     currentMuted = Boolean(muted);
     audioBtn.textContent = currentMuted ? 'Son: NON' : 'Son';
-    audioBtn.title = currentMuted ? 'Activar son (M)' : 'Silenciar son (M)';
+    audioBtn.title = currentMuted ? 'Activar son (N)' : 'Silenciar son (N)';
     audioBtn.classList.toggle('is-muted', currentMuted);
   }
 
@@ -1089,6 +1109,26 @@ export function createRPGHUD(callbacks = {}) {
   camBtn.addEventListener('click', () => {
     callbacks.onPlayBlip?.();
     callbacks.onToggleCamera?.();
+  });
+
+  mapBtn.addEventListener('click', () => {
+    callbacks.onPlayBlip?.();
+    callbacks.onToggleMap?.();
+  });
+
+  zoomOutBtn.addEventListener('click', () => {
+    callbacks.onPlayBlip?.();
+    callbacks.onZoomChange?.(1);
+  });
+
+  zoomInBtn.addEventListener('click', () => {
+    callbacks.onPlayBlip?.();
+    callbacks.onZoomChange?.(-1);
+  });
+
+  fsBtn.addEventListener('click', () => {
+    callbacks.onPlayBlip?.();
+    callbacks.onToggleFullscreen?.();
   });
 
   promptPill.addEventListener('click', () => {

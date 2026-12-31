@@ -39,17 +39,34 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
-  background: #0d121a;
+  background: #070a10;
   color: var(--rpg-ink);
   font-family: var(--rpg-font);
   -webkit-font-smoothing: none;
   font-smooth: never;
   user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* True 16:9 responsive stage fitting desktop monitors & mobile screens cleanly */
+#stage-16-9 {
+  position: relative;
+  width: min(100vw, calc(100dvh * 16 / 9));
+  height: min(100dvh, calc(100vw * 9 / 16));
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #0d121a;
+  box-shadow: 0 0 42px rgba(0, 0, 0, 0.9);
 }
 
 #game-viewport {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 1;
   overflow: hidden;
@@ -62,17 +79,41 @@ body {
   height: 100%;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+  touch-action: none;
 }
 
 #rpg-ui {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 20;
   pointer-events: none;
   font-family: var(--rpg-font);
-  font-size: 13px;
-  line-height: 1.38;
+  font-size: clamp(10px, 1.3vw, 13px);
+  line-height: 1.35;
   letter-spacing: 0.02em;
+}
+
+@media (max-width: 780px), (max-height: 480px) {
+  #rpg-ui {
+    font-size: 10px;
+  }
+  .rpg-hero-card {
+    padding: 6px !important;
+    gap: 6px !important;
+    max-width: 46% !important;
+  }
+  .rpg-quest-card {
+    padding: 6px !important;
+    max-width: 46% !important;
+  }
+  .rpg-portrait-frame {
+    width: 38px !important;
+    height: 38px !important;
+  }
+  .rpg-btn {
+    padding: 4px 6px !important;
+    font-size: 9px !important;
+  }
 }
 
 /* Crisp pixel art rendering everywhere portraits/sprites/icons live */

@@ -1455,7 +1455,7 @@ function ensureStylesInjected() {
   style.id = STYLE_ID;
   style.textContent = `
 .ts16-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 900;
   background: #090b1d;
@@ -1479,7 +1479,7 @@ function ensureStylesInjected() {
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: cover;
+  object-fit: contain;
   object-position: center center;
   image-rendering: -moz-crisp-edges;
   image-rendering: -webkit-crisp-edges;
@@ -1951,7 +1951,7 @@ export function createTitleScreen16Bit(options = {}) {
     menuEl.append(prompt, btnRow);
 
     overlay.append(canvas, crt, menuEl);
-    document.body.appendChild(overlay);
+    (document.getElementById('stage-16-9') || document.body).appendChild(overlay);
     window.addEventListener('keydown', handleKeyDown, { passive: false });
   }
 

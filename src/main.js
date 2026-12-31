@@ -5,6 +5,7 @@ import { createHD2DRenderer } from './engine/hd2dRenderer.js';
 import { buildCuntisHD2DWorld } from './world/cuntisWorld.js';
 import { createCharacterSprite, createEnemySprite } from './sprites/pixelSprites.js';
 import { createSpriteStackedTraffic } from './sprites/spriteStackedCars.js';
+import { createSpriteStackedProps } from './sprites/spriteStackedProps.js';
 import { createInteriorsManager } from './world/interiors.js';
 import { createRetroAudio } from './audio/retroAudio.js';
 import {
@@ -17,11 +18,13 @@ import {
 import { createBattleSystem } from './rpg/battleSystem.js';
 import { createRPGHUD } from './ui/rpgHud.js';
 import { createTitleScreen16Bit } from './ui/titleScreen16Bit.js';
+import { createPixelMap } from './ui/pixelMap.js';
 
 const CAMERA_MODES = [
   { name: 'HD-2D Clásica', dist: 16.5, height: 11.5, fov: 38 },
   { name: 'Rúa de Presto', dist: 11.5, height: 6.2, fov: 44 },
-  { name: 'Vista Alta', dist: 25.0, height: 21.0, fov: 36 },
+  { name: 'Vista Alta', dist: 28.0, height: 24.0, fov: 36 },
+  { name: 'Panorámica Vila', dist: 62.0, height: 56.0, fov: 38 },
 ];
 
 const ENTERABLE_IDS = [
@@ -41,11 +44,12 @@ async function init() {
   const scene = new THREE.Scene();
 
   let camModeIdx = 0;
+  let zoomMultiplier = 1.0; // 0.65 (close) to 5.4 (wide aerial zoom-out)
   const camera = new THREE.PerspectiveCamera(
     CAMERA_MODES[0].fov,
-    window.innerWidth / window.innerHeight,
+    16 / 9,
     0.4,
-    950
+    1200
   );
 
   const hd2d = createHD2DRenderer(viewportEl, scene, camera);
@@ -58,11 +62,25 @@ async function init() {
   let started = false;
   let world = null;
   let traffic = null;
+  let stackedProps = null;
+  let pixelMap = null;
   let interiors = null;
   let activeInterior = null;
   let savedOutdoorPos = { x: 0, z: -2 };
   let activePromptAction = null;
   let interactionCooldown = 0;
+
+  function adjustZoom(deltaSteps) {
+    zoomMultiplier = THREE.MathUtils.clamp(zoomMultiplier * Math.pow(1.22, deltaSteps), 0.65, 5.4);
+  }
+
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }
 
   // Lighting (outdoor dusk)
   const hemiLight = new THREE.HemisphereLight(0x6b87a8, 0x1d232b, 0.92);
@@ -133,11 +151,24 @@ async function init() {
     },
     onToggleCamera: () => {
       camModeIdx = (camModeIdx + 1) % CAMERA_MODES.length;
+      zoomMultiplier = 1.0;
       const mode = CAMERA_MODES[camModeIdx];
       camera.fov = mode.fov;
       camera.updateProjectionMatrix();
       audio.playSelect();
       hud.showToast(`Cámara: ${mode.name}`);
+    },
+    onToggleMap: () => {
+      if (pixelMap && started && !battleSystem.isActive()) {
+        audio.playSelect();
+        pixelMap.toggle();
+      }
+    },
+    onZoomChange: (dir) => {
+      adjustZoom(dir);
+    },
+    onToggleFullscreen: () => {
+      toggleFullscreen();
     },
     onUseItem: (itemId) => {
       const item = ITEMS[itemId];
@@ -239,7 +270,33 @@ async function init() {
   });
 
   traffic = createSpriteStackedTraffic(scene, osmData, world.getGroundY);
+  stackedProps = createSpriteStackedProps(scene, {
+    osmData,
+    landmarks: world.landmarks,
+    getGroundY: world.getGroundY,
+    isBlocked: world.isBlocked,
+  });
   interiors = createInteriorsManager(scene, createCharacterSprite);
+
+  pixelMap = createPixelMap({
+    buildingsData,
+    osmData,
+    landmarks: world.landmarks,
+    onFastTravel: (landmarkId) => {
+      const lm = world.landmarks[landmarkId];
+      if (!lm) return;
+      if (activeInterior) exitBuilding();
+      playerPos.set(lm.x, lm.y, lm.z);
+      clickTarget = null;
+      targetRing.visible = false;
+      audio.playSelect();
+      hud.setLocation(lm.label);
+      hud.showToast(`Viaxaches ata ${lm.label}`);
+    },
+    onClose: () => {
+      audio.playSelect();
+    },
+  });
 
   // Outdoor entities group (hidden when inside an interior)
   const outdoorActorsGroup = new THREE.Group();
@@ -399,6 +456,7 @@ async function init() {
     world.worldGroup.visible = false;
     outdoorActorsGroup.visible = false;
     traffic.setVisible(false);
+    if (stackedProps) stackedProps.setVisible(false);
 
     // Lower outdoor ambient lights so interior candlelight shines
     hemiLight.intensity = 0.28;
@@ -425,6 +483,7 @@ async function init() {
     world.worldGroup.visible = true;
     outdoorActorsGroup.visible = true;
     traffic.setVisible(true);
+    if (stackedProps) stackedProps.setVisible(true);
 
     hemiLight.intensity = 0.92;
     moonLight.intensity = 1.05;
@@ -550,6 +609,15 @@ async function init() {
     }
 
     if (e.code === 'KeyM') {
+      if (pixelMap && !hud.isDialogueOpen() && !hud.isInventoryOpen()) {
+        e.preventDefault();
+        audio.playSelect();
+        pixelMap.toggle();
+      }
+      return;
+    }
+
+    if (e.code === 'KeyN') {
       audio.unlock();
       const muted = audio.toggleMute();
       hud.setMuted(muted);
@@ -557,8 +625,20 @@ async function init() {
       return;
     }
 
+    if (pixelMap?.isOpen()) return;
+
+    if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
+      adjustZoom(1);
+      return;
+    }
+    if (e.code === 'Equal' || e.code === 'NumpadAdd') {
+      adjustZoom(-1);
+      return;
+    }
+
     if (e.code === 'KeyC' && !hud.isDialogueOpen() && !hud.isInventoryOpen()) {
       camModeIdx = (camModeIdx + 1) % CAMERA_MODES.length;
+      zoomMultiplier = 1.0;
       const mode = CAMERA_MODES[camModeIdx];
       camera.fov = mode.fov;
       camera.updateProjectionMatrix();
@@ -658,8 +738,18 @@ async function init() {
     }
   });
 
+  renderer.domElement.addEventListener(
+    'wheel',
+    (e) => {
+      if (!started || titleScreen.isVisible() || pixelMap?.isOpen()) return;
+      e.preventDefault();
+      adjustZoom(e.deltaY > 0 ? 0.65 : -0.65);
+    },
+    { passive: false }
+  );
+
   window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.aspect = 16 / 9;
     camera.updateProjectionMatrix();
     hd2d.resize();
   });
@@ -698,6 +788,7 @@ async function init() {
     const canControl =
       started &&
       !titleScreen.isVisible() &&
+      !pixelMap?.isOpen() &&
       !hud.isDialogueOpen() &&
       !hud.isInventoryOpen() &&
       !battleSystem.isActive();
@@ -833,9 +924,10 @@ async function init() {
         }
       }
     } else {
-      // Update world rain, water ripples, beacons & frustum culling
+      // Update world rain, water ripples, beacons, sprite-stacked props & frustum culling
       world.update(dt, elapsed, playerPos);
       traffic.update(dt, elapsed, playerPos);
+      if (stackedProps) stackedProps.update(dt, elapsed);
       if (++cullFrame % 2 === 0) {
         world.updateFrustumCulling(camera);
       }
@@ -959,10 +1051,16 @@ async function init() {
 
     hud.setPrompt(canControl ? promptText : '', activePromptAction);
 
-    // Smooth HD-2D Follow Camera
+    // Smooth HD-2D Follow Camera with wide zoom-out & dynamic fog adjustment
     const cm = activeInterior
       ? { dist: 9.2, height: 6.8 }
-      : CAMERA_MODES[camModeIdx];
+      : {
+          dist: THREE.MathUtils.clamp(CAMERA_MODES[camModeIdx].dist * zoomMultiplier, 7.5, 95),
+          height: THREE.MathUtils.clamp(CAMERA_MODES[camModeIdx].height * zoomMultiplier, 4.5, 88),
+        };
+    if (!activeInterior && world?.setCameraDistance) {
+      world.setCameraDistance(cm.dist);
+    }
     camTargetSmooth.lerp(playerPos, 1 - Math.exp(-8 * dt));
     const desiredCamX = camTargetSmooth.x;
     const desiredCamY = camTargetSmooth.y + cm.height;
@@ -972,6 +1070,17 @@ async function init() {
       1 - Math.exp(-6.5 * dt)
     );
     camera.lookAt(camTargetSmooth.x, camTargetSmooth.y + 1.15, camTargetSmooth.z);
+
+    if (pixelMap?.isOpen()) {
+      pixelMap.updateLive({
+        playerPos,
+        playerDir,
+        outdoorNpcs,
+        cars: traffic?.cars || [],
+        enemies: roamingEnemies,
+        activeInteriorId: interiors?.getActiveId() || null,
+      });
+    }
 
     composer.render();
   }

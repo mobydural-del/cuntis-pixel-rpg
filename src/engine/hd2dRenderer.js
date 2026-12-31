@@ -55,13 +55,11 @@ const HD2DMoodShader = {
   `,
 };
 
-function computeInternalDimensions(container) {
-  const w = Math.max(1, container?.clientWidth || window.innerWidth || 1280);
-  const h = Math.max(1, container?.clientHeight || window.innerHeight || 720);
-  const aspect = w / h;
-  const internalH = TARGET_INTERNAL_HEIGHT;
-  const internalW = Math.max(MIN_INTERNAL_WIDTH, Math.round(internalH * aspect));
-  return { internalW, internalH, aspect };
+function computeInternalDimensions() {
+  // Exact 16:9 HD-2D pixel grid (480×270) for razor-sharp square pixels on desktop & mobile
+  const internalW = 480;
+  const internalH = TARGET_INTERNAL_HEIGHT; // 270
+  return { internalW, internalH, aspect: internalW / internalH };
 }
 
 /**
