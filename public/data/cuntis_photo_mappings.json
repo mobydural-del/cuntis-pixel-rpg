@@ -1,0 +1,67 @@
+{
+  "mappings": [
+    {
+      "buildingId": "4903601NH3240S_part2",
+      "refcat": "4903601NH3240S",
+      "segIndex": 8,
+      "title": "Casa do Concello de Cuntis (Ala Este)",
+      "photoUrl": "./textures/cuntis_rectified/concello_left_wing.jpg"
+    },
+    {
+      "buildingId": "4903601NH3240S_part2",
+      "refcat": "4903601NH3240S",
+      "segIndex": 0,
+      "title": "Casa do Concello de Cuntis (Fachada Principal)",
+      "photoUrl": "./textures/cuntis_rectified/concello_center.jpg"
+    },
+    {
+      "buildingId": "4903601NH3240S_part2",
+      "refcat": "4903601NH3240S",
+      "segIndex": 2,
+      "title": "Casa do Concello de Cuntis (Ala Oeste)",
+      "photoUrl": "./textures/cuntis_rectified/concello_right_wing.jpg"
+    },
+    {
+      "buildingId": "4903601NH3240S_part1",
+      "refcat": "4903601NH3240S",
+      "segIndex": 5,
+      "title": "Casa do Concello (Chaflán Izquierdo)",
+      "photoUrl": "./textures/cuntis_rectified/concello_chamfer_l.jpg"
+    },
+    {
+      "buildingId": "4903601NH3240S_part1",
+      "refcat": "4903601NH3240S",
+      "segIndex": 0,
+      "title": "Casa do Concello (Pórtico Central)",
+      "photoUrl": "./textures/cuntis_rectified/concello_center.jpg"
+    },
+    {
+      "buildingId": "4903601NH3240S_part1",
+      "refcat": "4903601NH3240S",
+      "segIndex": 1,
+      "title": "Casa do Concello (Chaflán Derecho)",
+      "photoUrl": "./textures/cuntis_rectified/concello_chamfer_r.jpg"
+    },
+    {
+      "buildingId": "4904010NH3240S_part4",
+      "refcat": "4904010NH3240S",
+      "segIndex": 7,
+      "title": "Igrexa de Santa María de Baños (Portada)",
+      "photoUrl": "./textures/cuntis_rectified/iglesia_front_portal.jpg"
+    },
+    {
+      "buildingId": "4904010NH3240S_part4",
+      "refcat": "4904010NH3240S",
+      "segIndex": 6,
+      "title": "Igrexa de Santa María de Baños (Nave Oeste)",
+      "photoUrl": "./textures/cuntis_rectified/iglesia_nave_west.jpg"
+    },
+    {
+      "buildingId": "4904010NH3240S_part2",
+      "refcat": "4904010NH3240S",
+      "segIndex": 6,
+      "title": "Igrexa de Santa María de Baños (Ábside Este)",
+      "photoUrl": "./textures/cuntis_rectified/iglesia_apse_east.jpg"
+    }
+  ]
+}

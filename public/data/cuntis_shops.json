@@ -1,0 +1,103 @@
+{
+  "shops": [
+    {
+      "id": "concello",
+      "name": "Casa do Concello",
+      "kind": "civic",
+      "lat": 42.6328081,
+      "lon": -8.5629862,
+      "x": -5.38,
+      "z": 13.77
+    },
+    {
+      "id": "iglesia",
+      "name": "Igrexa de Santa María de Baños",
+      "kind": "church",
+      "lat": 42.6338032,
+      "lon": -8.5630978,
+      "x": -14.52,
+      "z": -96.82
+    },
+    {
+      "id": "termas",
+      "name": "Balneario Termas de Cuntis",
+      "kind": "spa",
+      "lat": 42.6332594,
+      "lon": -8.564403,
+      "x": -121.51,
+      "z": -36.38
+    },
+    {
+      "id": "taberna",
+      "name": "Fogar do Pensionista / Taberna",
+      "kind": "tavern",
+      "lat": 42.632858,
+      "lon": -8.5625533,
+      "x": 30.11,
+      "z": 8.22
+    },
+    {
+      "id": "mercamas",
+      "name": "Supermercado Mercamas",
+      "kind": "market",
+      "lat": 42.6353622,
+      "lon": -8.5631372,
+      "x": -17.75,
+      "z": -270.08
+    },
+    {
+      "id": "valenciano",
+      "name": "Mesón O Valenciano",
+      "kind": "meson",
+      "lat": 42.6351324,
+      "lon": -8.5632674,
+      "x": -28.43,
+      "z": -244.54
+    },
+    {
+      "id": "don_manuel",
+      "name": "Restaurante Don Manuel",
+      "kind": "meson",
+      "lat": 42.6318962,
+      "lon": -8.5641145,
+      "x": -97.86,
+      "z": 115.11
+    },
+    {
+      "id": "barberia_paco",
+      "name": "Barbería de Paco",
+      "kind": "barber",
+      "lat": 42.6331,
+      "lon": -8.56245,
+      "x": 38.57,
+      "z": -18.67
+    },
+    {
+      "id": "reboredo",
+      "name": "Calzados Reboredo",
+      "kind": "shop",
+      "lat": 42.63445,
+      "lon": -8.56285,
+      "x": 5.79,
+      "z": -168.7
+    },
+    {
+      "id": "biblioteca",
+      "name": "Biblioteca Roberto Blanco Torres",
+      "kind": "library",
+      "lat": 42.6340982,
+      "lon": -8.5632495,
+      "x": -26.96,
+      "z": -129.6
+    },
+    {
+      "id": "loteria",
+      "name": "Lotería A Meiga da Burga (Rúa Colón, 4)",
+      "kind": "lottery",
+      "lat": 42.6342937,
+      "lon": -8.5637361,
+      "x": -66.84,
+      "z": -151.33
+    }
+  ]
+}
