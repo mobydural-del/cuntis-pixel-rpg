@@ -914,19 +914,33 @@ function roadHalfWidth(road) {
 /**
  * Builds a single standalone sprite-stacked THREE.Group (for hero monuments & spinning pole).
  */
-function buildSinglePropGroup(assets, variantName, name, withShadow = true) {
+function buildSinglePropGroup(assets, variantName, name, withShadow = true, dynamicSlices = null) {
   const v = assets.variants[variantName];
   const g = new THREE.Group();
   g.name = name;
 
   const slices = [];
   for (let i = 0; i < v.spec.sliceCount; i++) {
+    const baseY = v.spec.yMin + i * v.yStep;
     const m = new THREE.Mesh(v.geo, v.materials[i]);
-    m.position.y = v.spec.yMin + i * v.yStep;
+    m.position.y = baseY;
     m.castShadow = false;
     m.receiveShadow = false;
     g.add(m);
     slices.push(m);
+    if (dynamicSlices) dynamicSlices.push({ mesh: m, baseY, isOffset: false });
+
+    // Half-step intermediate sub-slice (zero extra VRAM) to prevent gaps at low camera angles
+    if (i < v.spec.sliceCount - 1) {
+      const midY = baseY + v.yStep * 0.5;
+      const mid = new THREE.Mesh(v.geo, v.materials[i]);
+      mid.position.y = midY;
+      mid.castShadow = false;
+      mid.receiveShadow = false;
+      g.add(mid);
+      slices.push(mid);
+      if (dynamicSlices) dynamicSlices.push({ mesh: mid, baseY: midY, isOffset: false });
+    }
   }
 
   if (withShadow) {
@@ -945,7 +959,7 @@ function buildSinglePropGroup(assets, variantName, name, withShadow = true) {
  * Batches multiple instances of a sprite-stacked variant into N InstancedMeshes
  * (1 per horizontal slice) + 1 contact-shadow InstancedMesh. Zero castShadow.
  */
-function buildInstancedPropGroup(assets, variantName, transforms, groupName) {
+function buildInstancedPropGroup(assets, variantName, transforms, groupName, dynamicSlices = null, doubleDensity = false) {
   const g = new THREE.Group();
   g.name = groupName;
   if (!transforms || transforms.length === 0) return g;
@@ -970,25 +984,30 @@ function buildInstancedPropGroup(assets, variantName, transforms, groupName) {
   shadowIM.instanceMatrix.needsUpdate = true;
   g.add(shadowIM);
 
-  // One InstancedMesh per slice plane
+  // One InstancedMesh per slice plane (+ optional half-step fill for hero instanced props)
+  const subSteps = doubleDensity ? [0, 0.5] : [0];
   for (let sIdx = 0; sIdx < v.spec.sliceCount; sIdx++) {
-    const im = new THREE.InstancedMesh(v.geo, v.materials[sIdx], count);
-    im.castShadow = false;
-    im.receiveShadow = false;
-    const baseSliceY = v.spec.yMin + sIdx * v.yStep;
+    for (const sub of subSteps) {
+      if (sub > 0 && sIdx === v.spec.sliceCount - 1) continue;
+      const im = new THREE.InstancedMesh(v.geo, v.materials[sIdx], count);
+      im.castShadow = false;
+      im.receiveShadow = false;
+      const baseSliceY = v.spec.yMin + (sIdx + sub) * v.yStep;
 
-    for (let i = 0; i < count; i++) {
-      const tr = transforms[i];
-      const s = tr.s ?? 1;
-      const sy = tr.sy ?? s;
-      dummy.position.set(tr.x, tr.y + baseSliceY * sy, tr.z);
-      dummy.rotation.set(0, tr.yaw ?? 0, 0);
-      dummy.scale.set(s, sy, s);
-      dummy.updateMatrix();
-      im.setMatrixAt(i, dummy.matrix);
+      for (let i = 0; i < count; i++) {
+        const tr = transforms[i];
+        const s = tr.s ?? 1;
+        const sy = tr.sy ?? s;
+        dummy.position.set(tr.x, tr.y + baseSliceY * sy, tr.z);
+        dummy.rotation.set(0, tr.yaw ?? 0, 0);
+        dummy.scale.set(s, sy, s);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      g.add(im);
+      if (dynamicSlices) dynamicSlices.push({ mesh: im, baseY: baseSliceY, isOffset: true });
     }
-    im.instanceMatrix.needsUpdate = true;
-    g.add(im);
   }
 
   return g;
@@ -1146,7 +1165,8 @@ export function createSpriteStackedProps(
       occupiedProps.push({ x: p.x, z: p.z, r: 2.5 });
     }
   }
-  const horreosGroup = buildInstancedPropGroup(assets, 'horreo', horreoTransforms, 'GalicianHorreos');
+  const dynamicSlices = [];
+  const horreosGroup = buildInstancedPropGroup(assets, 'horreo', horreoTransforms, 'GalicianHorreos', dynamicSlices, true);
   group.add(horreosGroup);
 
   // ---------- 5. 6 Sprite-Stacked Benches around Praza da Constitución & Termas ----------
@@ -1173,7 +1193,7 @@ export function createSpriteStackedProps(
       occupiedProps.push({ x: p.x, z: p.z, r: 1.1 });
     }
   }
-  const benchesGroup = buildInstancedPropGroup(assets, 'bench_stack', benchTransforms, 'PrazaBenches');
+  const benchesGroup = buildInstancedPropGroup(assets, 'bench_stack', benchTransforms, 'PrazaBenches', dynamicSlices, true);
   group.add(benchesGroup);
 
   // ---------- 6. Rotating Sprite-Stacked Barber Pole outside Barbería de Paco ----------
@@ -1279,13 +1299,27 @@ export function createSpriteStackedProps(
     tryAddTree(Math.cos(ang) * rad, Math.sin(ang) * rad);
   }
 
-  group.add(buildInstancedPropGroup(assets, 'pine_stack', pineTransforms, 'StackedPines'));
-  group.add(buildInstancedPropGroup(assets, 'eucalyptus_stack', eucTransforms, 'StackedEucalyptus'));
+  group.add(buildInstancedPropGroup(assets, 'pine_stack', pineTransforms, 'StackedPines', dynamicSlices, false));
+  group.add(buildInstancedPropGroup(assets, 'eucalyptus_stack', eucTransforms, 'StackedEucalyptus', dynamicSlices, false));
+
+  // Also register all non-tree stacked slice meshes inside `group` for distance/pitch compression
+  group.traverse((obj) => {
+    if (!obj.isMesh || obj.geometry === assets.shadowGeo) return;
+    if (dynamicSlices.some((d) => d.mesh === obj)) return;
+    if (obj.isInstancedMesh) {
+      // Infer baseSliceY from first instance offset vs average, or use gentle scale on group
+      return;
+    }
+    if (obj.position.y > 0.08 && obj.rotation.x < -1.0) {
+      dynamicSlices.push({ mesh: obj, baseY: obj.position.y, isOffset: false });
+    }
+  });
 
   // ---------- Lifecycle Methods ----------
   let disposed = false;
+  let lastStackScale = 1.0;
 
-  function update(dt, elapsed) {
+  function update(dt, elapsed, camera = null, focusPos = null) {
     if (disposed || !group.visible) return;
     const t = typeof elapsed === 'number' ? elapsed : 0;
 
@@ -1301,6 +1335,29 @@ export function createSpriteStackedProps(
       const wave = 0.5 + 0.5 * Math.sin(t * 7.2 + fj.phase);
       fj.mesh.scale.y = 0.88 + wave * 0.24;
       fj.mesh.material.opacity = 0.52 + wave * 0.32;
+    }
+
+    // Dynamically adjust vertical slice spacing based on camera height & distance
+    if (camera?.position && focusPos) {
+      const dx = camera.position.x - focusPos.x;
+      const dy = Math.max(0.5, camera.position.y - focusPos.y);
+      const dz = camera.position.z - focusPos.z;
+      const dist = Math.hypot(dx, dy, dz);
+      const pitchSin = Math.max(0.15, Math.min(1.0, dy / Math.max(1, dist)));
+      const distFactor = Math.max(0, Math.min(1, (dist - 10) / 34));
+      const blend = Math.max(0, Math.min(1, Math.max((pitchSin - 0.3) / 0.45, distFactor * 0.8)));
+      const targetScale = 0.62 + 0.38 * blend;
+      if (Math.abs(targetScale - lastStackScale) > 0.004) {
+        lastStackScale = targetScale;
+        for (let i = 0; i < dynamicSlices.length; i++) {
+          const rec = dynamicSlices[i];
+          if (rec.isOffset) {
+            rec.mesh.position.y = (targetScale - 1.0) * rec.baseY;
+          } else {
+            rec.mesh.position.y = rec.baseY * targetScale;
+          }
+        }
+      }
     }
 
     void dt;

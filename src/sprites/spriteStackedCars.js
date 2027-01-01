@@ -1343,16 +1343,26 @@ function buildCarGroup(variant, assets, index) {
   shadow.renderOrder = 1;
   carGroup.add(shadow);
 
-  // 14 stacked horizontal pixel-art slices
+  // 14 stacked horizontal pixel-art slices + mid-step fill sub-slices (2x density, zero extra VRAM)
   const sliceMats = assets.variantMaterials[variant];
   const slices = [];
   for (let s = 0; s < SLICE_COUNT; s++) {
+    const baseY = SLICE_Y_MIN + s * SLICE_STEP;
     const mesh = new THREE.Mesh(assets.sliceGeo, sliceMats[s]);
-    mesh.position.y = SLICE_Y_MIN + s * SLICE_STEP;
+    mesh.position.y = baseY;
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     slices.push(mesh);
     carGroup.add(mesh);
+
+    if (s < SLICE_COUNT - 1) {
+      const mid = new THREE.Mesh(assets.sliceGeo, sliceMats[s]);
+      mid.position.y = baseY + SLICE_STEP * 0.5;
+      mid.castShadow = false;
+      mid.receiveShadow = false;
+      slices.push(mid);
+      carGroup.add(mid);
+    }
   }
 
   // Glowing emissive front headlight quads (0xfff1c4, toneMapped: false)
@@ -1505,9 +1515,10 @@ export function createSpriteStackedTraffic(scene, osmData, getGroundY) {
 
   let disposed = false;
 
-  function update(dt, elapsed = 0, playerPos = null) {
+  function update(dt, elapsed = 0, playerPos = null, camera = null) {
     if (disposed || !group.visible) return;
     const safeDt = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1);
+    const camPos = camera?.position || null;
     if (safeDt <= 0) return;
 
     const hasPlayer =
@@ -1633,6 +1644,20 @@ export function createSpriteStackedTraffic(scene, osmData, getGroundY) {
       car.worldPos.set(wx, wy + track.yOff, wz);
       car.group.position.set(wx, wy + track.yOff + bobY, wz);
       car.group.rotation.set(car.pitch, car.yaw, 0, 'YXZ');
+
+      // Dynamically tighten vertical sprite-stack spacing when camera is low/close
+      if (camPos) {
+        const dx = camPos.x - wx;
+        const dy = Math.max(0.5, camPos.y - (wy + track.yOff));
+        const dz = camPos.z - wz;
+        const dist = Math.hypot(dx, dy, dz);
+        const pitchSin = clamp(dy / Math.max(1, dist), 0.15, 1.0);
+        const distFactor = clamp((dist - 10) / 30, 0, 1);
+        const blend = clamp(Math.max((pitchSin - 0.28) / 0.45, distFactor * 0.75), 0, 1);
+        car.group.scale.y = 0.68 + 0.32 * blend;
+      } else {
+        car.group.scale.y = 1.0;
+      }
     }
   }
 

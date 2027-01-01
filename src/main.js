@@ -977,8 +977,8 @@ async function init() {
     } else {
       // Update world rain, water ripples, beacons, sprite-stacked props & frustum culling
       world.update(dt, elapsed, playerPos);
-      traffic.update(dt, elapsed, playerPos);
-      if (stackedProps) stackedProps.update(dt, elapsed);
+      traffic.update(dt, elapsed, playerPos, camera);
+      if (stackedProps) stackedProps.update(dt, elapsed, camera, playerPos);
       if (++cullFrame % 2 === 0) {
         world.updateFrustumCulling(camera);
       }

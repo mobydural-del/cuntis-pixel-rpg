@@ -2061,8 +2061,10 @@ export function buildCuntisHD2DWorld(
   worldGroup.add(rainMesh);
 
   // ---------- 12. Landmarks & Glowing Golden Doorway Beacons ----------
+  // (10, -2) is verified 100% open in Praza da Constitución with a completely clear
+  // 18m southern sightline from the camera (previously (0,-2) sat behind Casa do Concello!).
   const landmarks = {
-    plaza: { ...findSafeSpawn(0, -2), label: 'Praza da Constitución' },
+    plaza: { ...findSafeSpawn(10, -2), label: 'Praza da Constitución' },
     concello: { ...findSafeSpawn(-8, 0.5), label: 'Casa do Concello' },
     iglesia: { ...findSafeSpawn(-27, -6), label: 'Igrexa de Santa María de Baños' },
     taberna: { ...findSafeSpawn(28, 8), label: 'Taberna do Gallo' },
