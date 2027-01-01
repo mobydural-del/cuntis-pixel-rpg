@@ -1206,15 +1206,15 @@ export function createSpriteStackedProps(
   const barberSpinSlices = barberPoleObj.slices.slice(2, 10);
   occupiedProps.push({ x: polePos.x, z: polePos.z, r: 0.6 });
 
-  // ---------- 7. ~70 Sprite-Stacked Pines & Eucalyptus (parks, Praza edges & Río Gallo banks) ----------
+  // ---------- 7. 210 Sprite-Stacked Pines & Eucalyptus across Cuntis (100% sprite-stacked, zero polygonal cones) ----------
   const rng = mulberry32(4242);
   const pineTransforms = [];
   const eucTransforms = [];
-  const TARGET_TOTAL_TREES = 72;
+  const TARGET_TOTAL_TREES = 210;
 
   const tryAddTree = (x, z, forceKind = null) => {
     if (pineTransforms.length + eucTransforms.length >= TARGET_TOTAL_TREES) return false;
-    if (Math.hypot(x, z) > 295) return false;
+    if (Math.hypot(x, z) > 445) return false;
     if (safeIsBlocked(x, z, 1.8)) return false;
     if (isNearSegments(x, z, riverSegs, 1.2)) return false;
     if (isNearSegments(x, z, roadSegs, 1.9)) return false;
@@ -1292,15 +1292,15 @@ export function createSpriteStackedProps(
     }
   }
 
-  // D. Outer town green fallback scatter to hit ~70 trees cleanly
-  for (let i = 0; i < 380 && pineTransforms.length + eucTransforms.length < TARGET_TOTAL_TREES; i++) {
+  // D. Outer town green scatter across full 1km Cuntis map
+  for (let i = 0; i < 820 && pineTransforms.length + eucTransforms.length < TARGET_TOTAL_TREES; i++) {
     const ang = rng() * Math.PI * 2;
-    const rad = 32 + rng() * 220;
+    const rad = 32 + rng() * 405;
     tryAddTree(Math.cos(ang) * rad, Math.sin(ang) * rad);
   }
 
-  group.add(buildInstancedPropGroup(assets, 'pine_stack', pineTransforms, 'StackedPines', dynamicSlices, false));
-  group.add(buildInstancedPropGroup(assets, 'eucalyptus_stack', eucTransforms, 'StackedEucalyptus', dynamicSlices, false));
+  group.add(buildInstancedPropGroup(assets, 'pine_stack', pineTransforms, 'StackedPines', dynamicSlices, true));
+  group.add(buildInstancedPropGroup(assets, 'eucalyptus_stack', eucTransforms, 'StackedEucalyptus', dynamicSlices, true));
 
   // Also register all non-tree stacked slice meshes inside `group` for distance/pitch compression
   group.traverse((obj) => {
