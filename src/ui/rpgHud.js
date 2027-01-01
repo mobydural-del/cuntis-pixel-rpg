@@ -344,7 +344,7 @@ export function createRPGHUD(callbacks = {}) {
   const camBtn = el('button', 'rpg-btn', {
     type: 'button',
     text: 'Cámara',
-    title: 'Cambiar ángulo (C)',
+    title: 'Abrir controis de cámara (frechas / C / R)',
   });
   const audioBtn = el('button', 'rpg-btn', {
     type: 'button',
@@ -357,7 +357,47 @@ export function createRPGHUD(callbacks = {}) {
     title: 'Pantalla completa 16:9',
   });
   toolsRow.append(bagBtn, mapBtn, zoomOutBtn, zoomInBtn, camBtn, audioBtn, fsBtn);
-  questCard.append(questTag, questTitle, questHint, toolsRow);
+
+  // Collapsible Camera Controls Drawer (Orbit, Tilt, FOV, Preset, Reset)
+  const camDrawer = el('div', 'rpg-cam-drawer rpg-hidden');
+
+  const rowOrbit = el('div', 'rpg-cam-row');
+  const orbitVal = el('span', '', { text: 'Xiro: 0°' });
+  const orbitBtns = el('div', 'rpg-cam-btns');
+  const rotLeftBtn = el('button', 'rpg-btn', { type: 'button', text: '↺', title: 'Xirar esquerda (←)' });
+  const rotRightBtn = el('button', 'rpg-btn', { type: 'button', text: '↻', title: 'Xirar dereita (→)' });
+  orbitBtns.append(rotLeftBtn, rotRightBtn);
+  rowOrbit.append(orbitVal, orbitBtns);
+
+  const rowTilt = el('div', 'rpg-cam-row');
+  const tiltVal = el('span', '', { text: 'Tilt: 35°' });
+  const tiltBtns = el('div', 'rpg-cam-btns');
+  const tiltDownBtn = el('button', 'rpg-btn', { type: 'button', text: '▼', title: 'Baixar cámara (↓)' });
+  const tiltUpBtn = el('button', 'rpg-btn', { type: 'button', text: '▲', title: 'Subir cámara (↑)' });
+  tiltBtns.append(tiltDownBtn, tiltUpBtn);
+  rowTilt.append(tiltVal, tiltBtns);
+
+  const rowFov = el('div', 'rpg-cam-row');
+  const fovVal = el('span', '', { text: 'FOV: 38°' });
+  const fovSlider = el('input', 'rpg-cam-slider');
+  fovSlider.type = 'range';
+  fovSlider.min = '24';
+  fovSlider.max = '78';
+  fovSlider.step = '1';
+  fovSlider.value = '38';
+  rowFov.append(fovVal, fovSlider);
+
+  const rowCamActions = el('div', 'rpg-cam-row');
+  const presetBtn = el('button', 'rpg-btn', { type: 'button', text: 'Modo (C)' });
+  const resetCamBtn = el('button', 'rpg-btn', { type: 'button', text: 'Centrar (R)' });
+  rowCamActions.append(presetBtn, resetCamBtn);
+
+  const camHint = el('div', 'rpg-cam-hint', {
+    text: 'WASD/Clic: mover · Frechas/Botón der.: rotar e tilt · Roda: zoom',
+  });
+
+  camDrawer.append(rowOrbit, rowTilt, rowFov, rowCamActions, camHint);
+  questCard.append(questTag, questTitle, questHint, toolsRow, camDrawer);
 
   // --- Aviso temporal (Toast) ---
   const toastEl = el('div', 'rpg-panel rpg-toast rpg-hidden');
@@ -1108,7 +1148,37 @@ export function createRPGHUD(callbacks = {}) {
 
   camBtn.addEventListener('click', () => {
     callbacks.onPlayBlip?.();
+    camDrawer.classList.toggle('rpg-hidden');
+  });
+
+  rotLeftBtn.addEventListener('click', () => {
+    callbacks.onPlayBlip?.();
+    callbacks.onCameraOrbit?.(-22.5);
+  });
+  rotRightBtn.addEventListener('click', () => {
+    callbacks.onPlayBlip?.();
+    callbacks.onCameraOrbit?.(22.5);
+  });
+  tiltDownBtn.addEventListener('click', () => {
+    callbacks.onPlayBlip?.();
+    callbacks.onCameraTilt?.(-8);
+  });
+  tiltUpBtn.addEventListener('click', () => {
+    callbacks.onPlayBlip?.();
+    callbacks.onCameraTilt?.(8);
+  });
+  fovSlider.addEventListener('input', () => {
+    const v = parseInt(fovSlider.value, 10);
+    fovVal.textContent = `FOV: ${v}°`;
+    callbacks.onCameraFov?.(v);
+  });
+  presetBtn.addEventListener('click', () => {
+    callbacks.onPlayBlip?.();
     callbacks.onToggleCamera?.();
+  });
+  resetCamBtn.addEventListener('click', () => {
+    callbacks.onPlayBlip?.();
+    callbacks.onCameraReset?.();
   });
 
   mapBtn.addEventListener('click', () => {
@@ -1232,11 +1302,27 @@ export function createRPGHUD(callbacks = {}) {
 
   window.addEventListener('keydown', onKeyDown, true);
 
+  function updateCameraReadout({ yawDeg, pitchDeg, fovDeg } = {}) {
+    if (Number.isFinite(yawDeg)) {
+      const norm = ((Math.round(yawDeg) % 360) + 360) % 360;
+      orbitVal.textContent = `Xiro: ${norm}°`;
+    }
+    if (Number.isFinite(pitchDeg)) {
+      tiltVal.textContent = `Tilt: ${Math.round(pitchDeg)}°`;
+    }
+    if (Number.isFinite(fovDeg) && document.activeElement !== fovSlider) {
+      const f = Math.round(fovDeg);
+      fovVal.textContent = `FOV: ${f}°`;
+      fovSlider.value = String(f);
+    }
+  }
+
   return {
     showTitle,
     hideTitle,
     setHeroPortrait,
     updateHeroStats,
+    updateCameraReadout,
     setLocation,
     setQuest,
     setPrompt,

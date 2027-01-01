@@ -3,10 +3,41 @@ import * as THREE from 'three';
 const BOUNDS_LIMIT = 465;
 const CHUNK_SIZE = 100;
 const COLLISION_CELL = 16;
+const ROAD_CELL = 24;
 const FLOOR_HEIGHT = 3.1;
 const RAIN_COUNT = 2600;
-const MAX_WINDOWS = 3200;
 const MAX_TREES = 340;
+const NATIVE_TEX_SIZE = 128;
+
+const WALL_KEYS = [
+  'granite',
+  'graniteMasonry',
+  'graniteOchre',
+  'stucco',
+  'stuccoWhite',
+  'stuccoTerracotta',
+  'stuccoSlate',
+];
+
+const ROOF_KEYS = [
+  'roofTile',
+  'roofTileBright',
+  'roofTileAged',
+  'roofTileMossy',
+  'roofSlate',
+  'roofZinc',
+];
+
+const ALL_CHUNK_KEYS = [...WALL_KEYS, ...ROOF_KEYS];
+
+const OPENING_CAPS = {
+  galeriaWhite: 900,
+  galeriaGreen: 700,
+  balconyIron: 800,
+  windowShutter: 1600,
+  door: 650,
+  shopfront: 420,
+};
 
 const ROAD_STYLES = {
   trunk: { width: 7.4, surface: 'asphalt', yOff: 0.09 },
@@ -188,7 +219,13 @@ function bucketToGeometry(bucket) {
   return geo;
 }
 
-// ---------- Crisp 256×256 pixel-art PBR texture synthesis ----------
+// ---------- Native 128×128 pixel-art PBR texture synthesis ----------
+
+function hash2i(x, y, seed = 0) {
+  let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0);
+}
 
 function createSobelNormalCanvas(heightGrid, size, strength) {
   const c = document.createElement('canvas');
@@ -236,47 +273,44 @@ function createSobelNormalCanvas(heightGrid, size, strength) {
   return c;
 }
 
-function upscalePixelCanvas(srcCanvas, targetSize = 256) {
-  const out = document.createElement('canvas');
-  out.width = targetSize;
-  out.height = targetSize;
-  const ctx = out.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(srcCanvas, 0, 0, targetSize, targetSize);
-  return out;
-}
-
-function makePixelTexture(canvas, colorSpace, repeatX = 1, repeatY = 1) {
+function makePixelTexture(
+  canvas,
+  colorSpace,
+  repeatX = 1,
+  repeatY = 1,
+  wrapMode = THREE.RepeatWrapping
+) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = colorSpace;
   tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.LinearMipmapNearestFilter;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = wrapMode;
+  tex.wrapT = wrapMode;
   tex.repeat.set(repeatX, repeatY);
   tex.needsUpdate = true;
   return tex;
 }
 
-function buildPBRSet(seed, paintFn, normalStrength = 2.6, repeatX = 1, repeatY = 1) {
-  const base = 64;
+function buildPBRSet(seed, paintFn, normalStrength = 2.8, repeatX = 1, repeatY = 1) {
+  const size = NATIVE_TEX_SIZE;
   const albedoC = document.createElement('canvas');
-  albedoC.width = base;
-  albedoC.height = base;
+  albedoC.width = size;
+  albedoC.height = size;
   const roughC = document.createElement('canvas');
-  roughC.width = base;
-  roughC.height = base;
+  roughC.width = size;
+  roughC.height = size;
   const ctxA = albedoC.getContext('2d');
   const ctxR = roughC.getContext('2d');
-  const imgA = ctxA.createImageData(base, base);
-  const imgR = ctxR.createImageData(base, base);
-  const heights = new Float32Array(base * base);
+  const imgA = ctxA.createImageData(size, size);
+  const imgR = ctxR.createImageData(size, size);
+  const heights = new Float32Array(size * size);
   const rng = mulberry32(seed);
 
-  for (let y = 0; y < base; y++) {
-    for (let x = 0; x < base; x++) {
-      const i = y * base + x;
-      const p = paintFn(x, y, base, rng);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const p = paintFn(x, y, size, rng);
       const o = i * 4;
       imgA.data[o] = clamp(Math.round(p.r), 0, 255);
       imgA.data[o + 1] = clamp(Math.round(p.g), 0, 255);
@@ -295,163 +329,393 @@ function buildPBRSet(seed, paintFn, normalStrength = 2.6, repeatX = 1, repeatY =
 
   ctxA.putImageData(imgA, 0, 0);
   ctxR.putImageData(imgR, 0, 0);
-  const normalC = createSobelNormalCanvas(heights, base, normalStrength);
+  const normalC = createSobelNormalCanvas(heights, size, normalStrength);
 
   return {
-    map: makePixelTexture(upscalePixelCanvas(albedoC, 256), THREE.SRGBColorSpace, repeatX, repeatY),
-    normalMap: makePixelTexture(upscalePixelCanvas(normalC, 256), THREE.NoColorSpace, repeatX, repeatY),
-    roughnessMap: makePixelTexture(upscalePixelCanvas(roughC, 256), THREE.NoColorSpace, repeatX, repeatY),
+    map: makePixelTexture(albedoC, THREE.SRGBColorSpace, repeatX, repeatY),
+    normalMap: makePixelTexture(normalC, THREE.NoColorSpace, repeatX, repeatY),
+    roughnessMap: makePixelTexture(roughC, THREE.NoColorSpace, repeatX, repeatY),
+  };
+}
+
+function paintBarrelTile(x, y, rng, palette) {
+  const col = x % 8;
+  const row = Math.floor(y / 16);
+  const ly = y % 16;
+  const arc = Math.sin(((col + 0.5) / 8) * Math.PI);
+  const seamX = col === 0;
+  const overlapShadow = ly === 0 || (ly === 1 && col !== 4);
+  const lipBevel = ly >= 14;
+  const tileHash = hash2i(Math.floor(x / 8), row, palette.seed);
+  const tint = ((tileHash & 15) / 15 - 0.5) * palette.tintSpan;
+  const grain = (rng() - 0.5) * palette.noise;
+  const soot = palette.soot
+    ? (Math.sin(x * 0.28 + row * 0.9) * 0.5 + 0.5) * palette.soot
+    : 0;
+
+  // Optional lichen or Atlantic moss clusters
+  if (palette.mossStrength > 0) {
+    const cluster =
+      Math.sin(x * 0.16 + y * 0.11) * Math.cos(x * 0.12 - y * 0.17) +
+      (col <= 1 || col === 7 || ly >= 12 || ly <= 2 ? 0.42 : -0.22) +
+      (rng() - 0.5) * 0.24;
+    if (cluster > palette.mossThreshold) {
+      const mBright = ly >= 13 ? 14 : col <= 1 ? -10 : 0;
+      return {
+        r: 52 + mBright + (rng() - 0.5) * 18,
+        g: 94 + mBright + (rng() - 0.5) * 26,
+        b: 40 + mBright * 0.5 + (rng() - 0.5) * 14,
+        rough: 0.88,
+        h: seamX ? 0.42 : 0.64 + rng() * 0.2,
+      };
+    }
+  } else if (palette.lichenChance > 0 && rng() < palette.lichenChance && arc > 0.45) {
+    return {
+      r: 146 + (rng() - 0.5) * 16,
+      g: 140 + (rng() - 0.5) * 14,
+      b: 98 + (rng() - 0.5) * 14,
+      rough: 0.84,
+      h: 0.72 + arc * 0.24,
+    };
+  }
+
+  if (seamX || overlapShadow) {
+    return {
+      r: palette.seam[0] + grain * 0.35,
+      g: palette.seam[1] + grain * 0.35,
+      b: palette.seam[2] + grain * 0.3,
+      rough: palette.seamRough,
+      h: seamX ? 0.08 : 0.14,
+    };
+  }
+
+  const crestBoost = col === 3 || col === 4 ? palette.crest : 0;
+  const lipLift = lipBevel ? 10 : ly === 2 ? -10 : 0;
+  return {
+    r: palette.base[0] + arc * palette.arc[0] + crestBoost + lipLift + tint - soot + grain,
+    g: palette.base[1] + arc * palette.arc[1] + crestBoost * 0.65 + lipLift * 0.7 + tint * 0.6 - soot * 0.75 + grain * 0.7,
+    b: palette.base[2] + arc * palette.arc[2] + crestBoost * 0.45 + lipLift * 0.5 + tint * 0.45 - soot * 0.6 + grain * 0.6,
+    rough: palette.roughBase + (1 - arc) * 0.24 - (lipBevel ? 0.08 : 0),
+    h: 0.24 + arc * 0.68 - ly * 0.018 + (lipBevel ? 0.08 : 0),
+  };
+}
+
+function paintStuccoWall(x, y, size, rng, cfg) {
+  const streak =
+    Math.sin(x * 0.18 + cfg.phase) * cfg.streakAmp +
+    Math.sin(x * 0.51 + cfg.phase * 1.7) * (cfg.streakAmp * 0.55) +
+    Math.cos(x * 0.93) * 1.8;
+  const drip =
+    y < 24
+      ? 1.0 - (24 - y) / 24 * cfg.topDarken
+      : y > 96
+        ? 1.0 - ((y - 96) / 32) * cfg.botDarken
+        : 1.0;
+  const trowel = Math.sin((x + y * 0.65) * 0.23) * 3.0;
+  const n = (rng() - 0.5) * cfg.noise;
+  const speckRoll = rng();
+  const isPit = speckRoll < 0.025;
+  const isGrit = !isPit && speckRoll < 0.06;
+
+  // Lower damp moss / salt efflorescence
+  if (cfg.mossBase && y > 104) {
+    const mProb = ((y - 104) / 24) * 0.34;
+    if (rng() < mProb) {
+      return {
+        r: 72 + n * 0.5,
+        g: 92 + n * 0.7,
+        b: 64 + n * 0.5,
+        rough: 0.91,
+        h: 0.54 + n * 0.008,
+      };
+    }
+  }
+  if (cfg.flakeExpose && y > 86 && rng() < 0.028) {
+    return { r: 122 + n * 0.5, g: 120 + n * 0.5, b: 114 + n * 0.5, rough: 0.9, h: 0.34 };
+  }
+
+  const delta = streak + trowel + n + (isPit ? -20 : isGrit ? 10 : 0);
+  return {
+    r: (cfg.rgb[0] + delta) * drip,
+    g: (cfg.rgb[1] + delta * 0.96) * drip,
+    b: (cfg.rgb[2] + delta * 0.9) * drip,
+    rough: clamp(cfg.rough + (isPit ? 0.12 : (rng() - 0.5) * 0.08), 0.55, 0.98),
+    h: 0.62 + trowel * 0.02 + n * 0.006 + (isPit ? -0.22 : isGrit ? 0.08 : 0),
   };
 }
 
 function createProceduralTextureLibrary() {
+  // 1. Sillería gris galega (crisp chiselled granite ashlar + quartz speckles)
   const granite = buildPBRSet(101, (x, y, s, rng) => {
-    const rowH = 8;
+    const rowH = 16;
     const row = Math.floor(y / rowH);
-    const offset = (row % 2) * 8;
-    const lx = (x + offset) % 16;
+    const offset = (row % 2) * 16;
+    const blockW = 32;
+    const col = Math.floor((x + offset) / blockW);
+    const lx = (x + offset) % blockW;
     const ly = y % rowH;
     const mortar = lx === 0 || ly === 0;
-    const blockHash = ((row * 31 + Math.floor((x + offset) / 16) * 17) & 7) / 7;
-    const n = (rng() - 0.5) * 18;
+    const bHash = hash2i(col, row, 101);
+    const bTone = ((bHash & 31) / 31 - 0.5) * 32;
+    const n = (rng() - 0.5) * 16;
+
     if (mortar) {
-      return { r: 62 + n * 0.4, g: 64 + n * 0.4, b: 60 + n * 0.3, rough: 0.92, h: 0.15 };
+      return { r: 58 + n * 0.35, g: 61 + n * 0.35, b: 58 + n * 0.3, rough: 0.94, h: 0.10 };
     }
-    const moss = y > 48 && rng() < 0.14;
-    if (moss) {
-      return { r: 68 + n * 0.5, g: 88 + n * 0.6, b: 62 + n * 0.4, rough: 0.88, h: 0.55 };
+    if (y > 96 && ly <= 2 && rng() < 0.25) {
+      return { r: 66 + n * 0.4, g: 92 + n * 0.6, b: 54 + n * 0.4, rough: 0.90, h: 0.48 };
     }
-    const base = 118 + (blockHash - 0.5) * 28 + n;
-    return { r: base + 4, g: base + 1, b: base - 5, rough: 0.78 + (rng() - 0.5) * 0.1, h: 0.78 + n * 0.005 };
-  }, 3.1);
+    const bevel = ly === 1 || lx === 1 ? 14 : ly === rowH - 1 || lx === blockW - 1 ? -16 : 0;
+    const chisel = ((x + y) % 5 === 0 ? 3 : 0) * ((bHash & 1) ? 1 : -1);
+    const mineral = rng();
+    const quartz = mineral < 0.055 ? 28 : mineral > 0.95 ? -26 : 0;
+    const base = 122 + bTone + bevel + chisel + quartz + n;
+    return {
+      r: base + 3,
+      g: base + 1,
+      b: base - 4,
+      rough: clamp(0.76 - (quartz > 0 ? 0.18 : 0) + (rng() - 0.5) * 0.1, 0.45, 0.95),
+      h: 0.78 + bevel * 0.01 + chisel * 0.01 + n * 0.004,
+    };
+  }, 3.4);
 
-  const stucco = buildPBRSet(202, (x, y, s, rng) => {
-    const streak = Math.sin(x * 0.38) * 6 + Math.sin(x * 1.1) * 3;
-    const damp = y < 10 ? 0.82 : y > 54 ? 0.86 : 1.0;
+  // 2. Mampostería rústica (irregular stone rubble + deep mortar + Atlantic moss)
+  const graniteMasonry = buildPBRSet(112, (x, y, s, rng) => {
+    const warpX = Math.round(Math.sin(y * 0.21 + x * 0.049) * 2.2);
+    const warpY = Math.round(Math.cos(x * 0.19 + y * 0.049) * 1.9);
+    const px = ((x + warpX) % s + s) % s;
+    const py = ((y + warpY) % s + s) % s;
+    const row = Math.floor(py / 16);
+    const rowShift = (hash2i(row, 3, 112) & 15) * 2;
+    const widePattern = (row + Math.floor((px + rowShift) / 32)) & 1;
+    const bw = widePattern ? 24 : 32;
+    const bx = (px + rowShift) % bw;
+    const by = py % 16;
+    const edgeDist = Math.min(bx, bw - 1 - bx, by, 15 - by);
+    const bHash = hash2i(Math.floor((px + rowShift) / bw), row, 112);
+    const n = (rng() - 0.5) * 18;
+
+    const isMortar = edgeDist === 0 || (edgeDist === 1 && (hash2i(x, y, 7) & 3) === 0);
+    if (isMortar) {
+      const moss =
+        Math.sin(x * 0.14 + y * 0.19) * Math.cos(x * 0.09 - y * 0.13) > 0.15 ||
+        (y > 88 && rng() < 0.35);
+      if (moss) {
+        return { r: 56 + n * 0.4, g: 88 + n * 0.6, b: 44 + n * 0.35, rough: 0.92, h: 0.28 };
+      }
+      return { r: 50 + n * 0.35, g: 52 + n * 0.35, b: 48 + n * 0.3, rough: 0.96, h: 0.08 };
+    }
+    const mossRim = edgeDist <= 2 && y > 64 && rng() < 0.16;
+    if (mossRim) {
+      return { r: 62 + n * 0.4, g: 94 + n * 0.5, b: 48 + n * 0.35, rough: 0.90, h: 0.52 };
+    }
+    const warmPick = (bHash >> 4) & 3;
+    const tone = ((bHash & 31) / 31 - 0.5) * 34;
+    const dome = Math.min(1, edgeDist / 5) * 18;
+    const base = 108 + tone + dome + n;
+    const rShift = warmPick === 0 ? 12 : warmPick === 1 ? -6 : 4;
+    const bShift = warmPick === 0 ? -10 : warmPick === 1 ? 8 : -2;
+    return {
+      r: base + rShift,
+      g: base + 1,
+      b: base + bShift,
+      rough: clamp(0.84 + (rng() - 0.5) * 0.12, 0.55, 0.98),
+      h: 0.36 + dome * 0.032 + n * 0.005,
+    };
+  }, 4.0);
+
+  // 3. Perpiaño dourado (warm golden-ochre ashlar stone)
+  const graniteOchre = buildPBRSet(123, (x, y, s, rng) => {
+    const rowH = 16;
+    const row = Math.floor(y / rowH);
+    const offset = (row % 2) * 16;
+    const blockW = 32;
+    const col = Math.floor((x + offset) / blockW);
+    const lx = (x + offset) % blockW;
+    const ly = y % rowH;
+    const mortar = lx === 0 || ly === 0;
+    const bHash = hash2i(col, row, 123);
+    const tone = ((bHash & 31) / 31 - 0.5) * 30;
     const n = (rng() - 0.5) * 14;
-    const r = (176 + streak + n) * damp;
-    const g = (169 + streak + n) * damp;
-    const b = (154 + streak * 0.8 + n) * damp;
-    const speck = rng() < 0.04 ? -0.18 : 0;
-    return { r, g, b, rough: 0.84 + speck * -0.4, h: 0.6 + speck + n * 0.006 };
-  }, 1.4);
 
-  const roofTile = buildPBRSet(303, (x, y, s, rng) => {
-    const col = x % 8;
-    const row = Math.floor(y / 8);
-    const ly = y % 8;
-    const arc = Math.sin((col / 7) * Math.PI);
-    const seam = col === 0 || ly === 0;
-    const tint = ((row * 13 + Math.floor(x / 8) * 7) & 7) * 3 - 10;
-    const n = (rng() - 0.5) * 12;
-    if (seam) return { r: 64, g: 38, b: 32, rough: 0.72, h: 0.12 };
-    return {
-      r: 138 + arc * 26 + tint + n,
-      g: 68 + arc * 16 + tint * 0.5 + n * 0.6,
-      b: 50 + arc * 8 + n * 0.5,
-      rough: 0.42 + (1 - arc) * 0.25,
-      h: 0.28 + arc * 0.72 - ly * 0.03,
-    };
-  }, 3.6);
-
-  const roofTileBright = buildPBRSet(304, (x, y, s, rng) => {
-    const col = x % 8;
-    const row = Math.floor(y / 8);
-    const ly = y % 8;
-    const arc = Math.sin((col / 7) * Math.PI);
-    const seam = col === 0 || ly === 0;
-    const tint = ((row * 11 + Math.floor(x / 8) * 5) & 7) * 3 - 9;
-    const n = (rng() - 0.5) * 10;
-    if (seam) return { r: 88, g: 44, b: 30, rough: 0.66, h: 0.12 };
-    return {
-      r: 174 + arc * 32 + tint + n,
-      g: 84 + arc * 22 + tint * 0.6 + n * 0.6,
-      b: 52 + arc * 10 + n * 0.5,
-      rough: 0.34 + (1 - arc) * 0.20,
-      h: 0.30 + arc * 0.70 - ly * 0.03,
-    };
-  }, 3.7);
-
-  const roofTileAged = buildPBRSet(305, (x, y, s, rng) => {
-    const col = x % 8;
-    const row = Math.floor(y / 8);
-    const ly = y % 8;
-    const arc = Math.sin((col / 7) * Math.PI);
-    const seam = col === 0 || ly === 0;
-    const tint = ((row * 17 + Math.floor(x / 8) * 13) & 7) * 3.5 - 12;
-    const soot = Math.sin(x * 0.58 + row * 0.7) * 7;
-    const n = (rng() - 0.5) * 14;
-    if (seam) return { r: 34, g: 23, b: 21, rough: 0.80, h: 0.10 };
-    return {
-      r: 86 + arc * 16 + tint + soot + n,
-      g: 54 + arc * 11 + tint * 0.65 + soot * 0.7 + n * 0.7,
-      b: 46 + arc * 8 + tint * 0.45 + soot * 0.6 + n * 0.6,
-      rough: 0.50 + (1 - arc) * 0.26,
-      h: 0.25 + arc * 0.70 - ly * 0.035,
-    };
-  }, 3.8);
-
-  const roofTileMossy = buildPBRSet(306, (x, y, s, rng) => {
-    const col = x % 8;
-    const row = Math.floor(y / 8);
-    const ly = y % 8;
-    const arc = Math.sin((col / 7) * Math.PI);
-    const seam = col === 0 || ly === 0;
-    const tint = ((row * 13 + Math.floor(x / 8) * 9) & 7) * 3 - 10;
-    const n = (rng() - 0.5) * 12;
-    const mossCluster =
-      Math.sin(x * 0.31 + y * 0.19) * Math.cos(x * 0.17 - y * 0.29) +
-      (col <= 1 || col === 7 || ly >= 6 ? 0.46 : -0.16) +
-      (rng() - 0.5) * 0.24;
-    if (mossCluster > 0.38) {
-      return {
-        r: 58 + (rng() - 0.5) * 18,
-        g: 98 + (rng() - 0.5) * 26 + (ly >= 6 ? 12 : 0),
-        b: 44 + (rng() - 0.5) * 14,
-        rough: 0.86,
-        h: seam ? 0.42 : 0.62 + rng() * 0.18,
-      };
+    if (mortar) {
+      return { r: 78 + n * 0.3, g: 68 + n * 0.3, b: 50 + n * 0.25, rough: 0.94, h: 0.12 };
     }
-    if (seam) return { r: 44, g: 36, b: 26, rough: 0.78, h: 0.12 };
+    const bevel = ly === 1 || lx === 1 ? 15 : ly === rowH - 1 || lx === blockW - 1 ? -14 : 0;
+    const m = rng();
+    const fleck = m < 0.05 ? 20 : m > 0.96 ? -22 : 0;
     return {
-      r: 112 + arc * 20 + tint + n,
-      g: 66 + arc * 12 + tint * 0.5 + n * 0.6,
-      b: 46 + arc * 8 + n * 0.5,
-      rough: 0.44 + (1 - arc) * 0.24,
-      h: 0.28 + arc * 0.68 - ly * 0.03,
+      r: 170 + tone + bevel + fleck + n,
+      g: 146 + tone * 0.88 + bevel * 0.9 + fleck * 0.8 + n * 0.9,
+      b: 102 + tone * 0.72 + bevel * 0.7 + fleck * 0.5 + n * 0.7,
+      rough: clamp(0.79 + (rng() - 0.5) * 0.1, 0.52, 0.95),
+      h: 0.76 + bevel * 0.011 + n * 0.004,
     };
-  }, 3.9);
+  }, 3.5);
+
+  // 4. Revoco crema
+  const stucco = buildPBRSet(202, (x, y, s, rng) =>
+    paintStuccoWall(x, y, s, rng, {
+      rgb: [194, 184, 162],
+      phase: 0.4,
+      streakAmp: 6.5,
+      topDarken: 0.14,
+      botDarken: 0.16,
+      noise: 13,
+      rough: 0.85,
+      mossBase: false,
+      flakeExpose: false,
+    }), 1.5);
+
+  // 5. Encalado branco (crisp Atlantic whitewash + mossy damp base)
+  const stuccoWhite = buildPBRSet(213, (x, y, s, rng) =>
+    paintStuccoWall(x, y, s, rng, {
+      rgb: [222, 224, 218],
+      phase: 1.9,
+      streakAmp: 5.5,
+      topDarken: 0.12,
+      botDarken: 0.22,
+      noise: 11,
+      rough: 0.83,
+      mossBase: true,
+      flakeExpose: true,
+    }), 1.4);
+
+  // 6. Revoco terracota termal
+  const stuccoTerracotta = buildPBRSet(224, (x, y, s, rng) =>
+    paintStuccoWall(x, y, s, rng, {
+      rgb: [182, 118, 92],
+      phase: 3.1,
+      streakAmp: 7.0,
+      topDarken: 0.16,
+      botDarken: 0.20,
+      noise: 14,
+      rough: 0.86,
+      mossBase: false,
+      flakeExpose: false,
+    }), 1.6);
+
+  // 7. Revoco azul-gris galego
+  const stuccoSlate = buildPBRSet(235, (x, y, s, rng) =>
+    paintStuccoWall(x, y, s, rng, {
+      rgb: [116, 134, 152],
+      phase: 4.5,
+      streakAmp: 6.0,
+      topDarken: 0.15,
+      botDarken: 0.19,
+      noise: 12,
+      rough: 0.84,
+      mossBase: false,
+      flakeExpose: false,
+    }), 1.55);
+
+  // 6 Crisp 128×128 Roof Materials
+  const roofTile = buildPBRSet(303, (x, y, s, rng) =>
+    paintBarrelTile(x, y, rng, {
+      seed: 303,
+      base: [132, 64, 46],
+      arc: [30, 18, 9],
+      crest: 10,
+      tintSpan: 24,
+      noise: 11,
+      seam: [54, 32, 26],
+      seamRough: 0.76,
+      roughBase: 0.42,
+      soot: 0,
+      mossStrength: 0,
+      mossThreshold: 9,
+      lichenChance: 0.015,
+    }), 3.8);
+
+  const roofTileBright = buildPBRSet(304, (x, y, s, rng) =>
+    paintBarrelTile(x, y, rng, {
+      seed: 304,
+      base: [172, 82, 48],
+      arc: [36, 24, 12],
+      crest: 12,
+      tintSpan: 22,
+      noise: 10,
+      seam: [76, 38, 26],
+      seamRough: 0.68,
+      roughBase: 0.34,
+      soot: 0,
+      mossStrength: 0,
+      mossThreshold: 9,
+      lichenChance: 0.004,
+    }), 3.9);
+
+  const roofTileAged = buildPBRSet(305, (x, y, s, rng) =>
+    paintBarrelTile(x, y, rng, {
+      seed: 305,
+      base: [84, 52, 44],
+      arc: [20, 14, 10],
+      crest: 8,
+      tintSpan: 26,
+      noise: 14,
+      seam: [30, 20, 18],
+      seamRough: 0.84,
+      roughBase: 0.50,
+      soot: 14,
+      mossStrength: 0,
+      mossThreshold: 9,
+      lichenChance: 0.032,
+    }), 4.0);
+
+  const roofTileMossy = buildPBRSet(306, (x, y, s, rng) =>
+    paintBarrelTile(x, y, rng, {
+      seed: 306,
+      base: [108, 62, 44],
+      arc: [24, 14, 9],
+      crest: 8,
+      tintSpan: 22,
+      noise: 12,
+      seam: [40, 34, 24],
+      seamRough: 0.82,
+      roughBase: 0.45,
+      soot: 6,
+      mossStrength: 1,
+      mossThreshold: 0.34,
+      lichenChance: 0,
+    }), 4.2);
 
   const roofSlate = buildPBRSet(404, (x, y, s, rng) => {
-    const row = Math.floor(y / 8);
-    const lx = (x + (row % 2) * 4) % 8;
-    const ly = y % 8;
+    const row = Math.floor(y / 16);
+    const shift = (row % 2) * 8;
+    const lx = (x + shift) % 16;
+    const ly = y % 16;
     const seam = lx === 0 || ly === 0;
-    const shade = ((row * 19 + Math.floor((x + (row % 2) * 4) / 8) * 11) & 7) * 2.5 - 8;
+    const sHash = hash2i(Math.floor((x + shift) / 16), row, 404);
+    const shade = ((sHash & 15) / 15 - 0.5) * 20;
     const n = (rng() - 0.5) * 9;
-    if (seam) return { r: 28, g: 34, b: 44, rough: 0.55, h: 0.18 };
+    if (seam) return { r: 22, g: 28, b: 38, rough: 0.58, h: 0.14 };
+    const lip = ly === 15 ? 12 : ly === 1 ? -10 : 0;
+    const cleavage = ((x + (sHash & 3)) % 9 === 0) ? -4 : 0;
     return {
-      r: 58 + shade + n,
-      g: 67 + shade + n,
-      b: 82 + shade + n,
-      rough: 0.34 + (rng() - 0.5) * 0.1,
-      h: 0.65 + ly * 0.035,
+      r: 58 + shade + lip + cleavage + n,
+      g: 68 + shade + lip + cleavage + n,
+      b: 84 + shade + lip + cleavage + n,
+      rough: clamp(0.32 + (rng() - 0.5) * 0.1 - (ly === 15 ? 0.08 : 0), 0.18, 0.65),
+      h: 0.56 + ly * 0.028 + cleavage * 0.015,
     };
-  }, 2.8);
+  }, 3.1);
 
   const roofZinc = buildPBRSet(505, (x, y, s, rng) => {
-    const rib = Math.sin((x / 4) * Math.PI * 2);
-    const seamY = y % 32 === 0;
-    const n = (rng() - 0.5) * 10;
-    const v = 96 + rib * 16 + (seamY ? -24 : 0) + n;
+    const rx = x % 8;
+    const rib = Math.sin((rx / 8) * Math.PI * 2);
+    const standingSeam = rx === 0 || rx === 1;
+    const lapY = y % 32 === 0;
+    const rivet = (y % 32 === 2 || y % 32 === 30) && rx === 4;
+    const ox = Math.sin(x * 0.11 + y * 0.08) * 6;
+    const n = (rng() - 0.5) * 9;
+    const v = 98 + rib * 16 + (standingSeam ? 18 : 0) + (lapY ? -24 : 0) + (rivet ? 26 : 0) + ox + n;
     return {
       r: v - 4,
       g: v + 1,
-      b: v + 8,
-      rough: 0.38 + (seamY ? 0.25 : 0),
-      h: 0.5 + rib * 0.42 - (seamY ? 0.2 : 0),
+      b: v + 9,
+      rough: clamp(0.36 + (lapY ? 0.25 : 0) + (standingSeam ? -0.1 : 0), 0.18, 0.72),
+      h: 0.45 + rib * 0.34 + (standingSeam ? 0.3 : 0) - (lapY ? 0.25 : 0) + (rivet ? 0.2 : 0),
     };
-  }, 2.4);
+  }, 2.9);
 
   const puddleMask = (x, y, s) => {
     const nx = x / s;
@@ -467,38 +731,47 @@ function createProceduralTextureLibrary() {
     const puddle = puddleMask(x, y, s);
     const n = (rng() - 0.5) * 14;
     if (puddle) {
-      return { r: 28 + n * 0.3, g: 34 + n * 0.3, b: 44 + n * 0.3, rough: 0.06, h: 0.32 };
+      return { r: 26 + n * 0.25, g: 32 + n * 0.25, b: 42 + n * 0.25, rough: 0.05, h: 0.30 };
     }
-    const base = 42 + n;
-    return { r: base, g: base + 2, b: base + 6, rough: 0.46 + (rng() - 0.5) * 0.14, h: 0.52 + n * 0.008 };
-  }, 1.8);
+    const base = 42 + (Math.sin(x * 0.098) * 3) + n;
+    return { r: base, g: base + 2, b: base + 6, rough: 0.46 + (rng() - 0.5) * 0.14, h: 0.54 + n * 0.008 };
+  }, 1.9);
 
   const wetCobble = buildPBRSet(707, (x, y, s, rng) => {
-    const puddle = puddleMask(x + 12, y + 7, s);
-    const row = Math.floor(y / 8);
-    const lx = (x + (row % 2) * 4) % 8;
-    const ly = y % 8;
-    const mortar = lx === 0 || ly === 0;
-    const tone = ((row * 17 + Math.floor((x + (row % 2) * 4) / 8) * 23) & 7) * 4 - 14;
+    const puddle = puddleMask(x + 24, y + 14, s);
+    const row = Math.floor(y / 16);
+    const shift = (row % 2) * 8;
+    const lx = (x + shift) % 16;
+    const ly = y % 16;
+    const edgeDist = Math.min(lx, 15 - lx, ly, 15 - ly);
+    const mortar = edgeDist === 0;
+    const cHash = hash2i(Math.floor((x + shift) / 16), row, 707);
+    const tone = ((cHash & 15) / 15 - 0.5) * 28;
     const n = (rng() - 0.5) * 10;
     if (mortar) {
-      return { r: 28, g: 32, b: 38, rough: 0.14, h: 0.12 };
+      return { r: 26, g: 30, b: 36, rough: 0.12, h: 0.10 };
     }
     if (puddle) {
-      return { r: 52 + tone * 0.5, g: 58 + tone * 0.5, b: 68 + tone * 0.5, rough: 0.06, h: 0.52 };
+      return { r: 50 + tone * 0.5, g: 56 + tone * 0.5, b: 68 + tone * 0.5, rough: 0.05, h: 0.52 };
     }
+    const dome = Math.min(1, edgeDist / 4) * 12;
     return {
-      r: 78 + tone + n,
-      g: 80 + tone + n,
-      b: 86 + tone + n,
-      rough: 0.32 + (rng() - 0.5) * 0.12,
-      h: 0.78 + n * 0.005,
+      r: 76 + tone + dome + n,
+      g: 79 + tone + dome + n,
+      b: 85 + tone + dome + n,
+      rough: 0.30 + (rng() - 0.5) * 0.12,
+      h: 0.48 + dome * 0.036 + n * 0.004,
     };
-  }, 3.2);
+  }, 3.5);
 
   return {
     granite,
+    graniteMasonry,
+    graniteOchre,
     stucco,
+    stuccoWhite,
+    stuccoTerracotta,
+    stuccoSlate,
     roofTile,
     roofTileBright,
     roofTileAged,
@@ -510,42 +783,510 @@ function createProceduralTextureLibrary() {
   };
 }
 
-function createWindowTexture() {
-  const c = document.createElement('canvas');
-  c.width = 16;
-  c.height = 24;
-  const ctx = c.getContext('2d');
-  // Outer dark granite lintel/frame
-  ctx.fillStyle = '#2c2620';
-  ctx.fillRect(0, 0, 16, 24);
-  // Warm cream Galician galería wood trim
-  ctx.fillStyle = '#c8bfb0';
-  ctx.fillRect(1, 1, 14, 22);
-  // Glowing amber glass panes
-  const grad = ctx.createLinearGradient(0, 2, 0, 22);
-  grad.addColorStop(0, '#ffe7a6');
-  grad.addColorStop(0.55, '#ffb95e');
-  grad.addColorStop(1, '#d97a32');
-  ctx.fillStyle = grad;
-  ctx.fillRect(2, 2, 12, 20);
-  // Galería muntin bars
-  ctx.fillStyle = '#403428';
-  ctx.fillRect(7, 2, 2, 20);
-  ctx.fillRect(2, 8, 12, 1);
-  ctx.fillRect(2, 15, 12, 1);
-  // Tiny diagonal bright specular pixel
-  ctx.fillStyle = '#fff5d6';
-  ctx.fillRect(3, 3, 2, 2);
-  ctx.fillRect(10, 4, 2, 1);
-  // Window sill
-  ctx.fillStyle = '#6c6860';
-  ctx.fillRect(0, 22, 16, 2);
+// ---------- Native 128×128 Architectural Opening Pixel Painter ----------
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  return tex;
+function createPixelPainter(size = NATIVE_TEX_SIZE) {
+  const albedoC = document.createElement('canvas');
+  albedoC.width = size;
+  albedoC.height = size;
+  const emitC = document.createElement('canvas');
+  emitC.width = size;
+  emitC.height = size;
+  const ctxA = albedoC.getContext('2d');
+  const ctxE = emitC.getContext('2d');
+  const imgA = ctxA.createImageData(size, size);
+  const imgE = ctxE.createImageData(size, size);
+  const aData = imgA.data;
+  const eData = imgE.data;
+
+  // Initialize emissive canvas to opaque black
+  for (let i = 3; i < eData.length; i += 4) eData[i] = 255;
+
+  const set = (x, y, rgb, alpha = 255, emitRgb = null) => {
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    if (ix < 0 || ix >= size || iy < 0 || iy >= size) return;
+    const o = (iy * size + ix) * 4;
+    aData[o] = clamp(Math.round(rgb[0]), 0, 255);
+    aData[o + 1] = clamp(Math.round(rgb[1]), 0, 255);
+    aData[o + 2] = clamp(Math.round(rgb[2]), 0, 255);
+    aData[o + 3] = alpha;
+    if (emitRgb) {
+      eData[o] = clamp(Math.round(emitRgb[0]), 0, 255);
+      eData[o + 1] = clamp(Math.round(emitRgb[1]), 0, 255);
+      eData[o + 2] = clamp(Math.round(emitRgb[2]), 0, 255);
+    } else if (alpha >= 128) {
+      eData[o] = 0;
+      eData[o + 1] = 0;
+      eData[o + 2] = 0;
+    }
+  };
+
+  const rect = (x, y, w, h, rgb, alpha = 255, emitRgb = null) => {
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(size, Math.floor(x + w));
+    const y1 = Math.min(size, Math.floor(y + h));
+    for (let py = y0; py < y1; py++) {
+      for (let px = x0; px < x1; px++) {
+        set(px, py, rgb, alpha, emitRgb);
+      }
+    }
+  };
+
+  const stoneRect = (x, y, w, h, baseRgb, rng, jitter = 16) => {
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(size, Math.floor(x + w));
+    const y1 = Math.min(size, Math.floor(y + h));
+    for (let py = y0; py < y1; py++) {
+      for (let px = x0; px < x1; px++) {
+        const bevel =
+          py === y0 || px === x0 ? 18 : py === y1 - 1 || px === x1 - 1 ? -22 : 0;
+        const n = (rng() - 0.5) * jitter;
+        const q = rng() < 0.05 ? 24 : rng() > 0.96 ? -20 : 0;
+        set(px, py, [baseRgb[0] + bevel + n + q, baseRgb[1] + bevel + n + q, baseRgb[2] + bevel + n + q - 2]);
+      }
+    }
+  };
+
+  const glassPane = (x, y, w, h, topRgb, botRgb, rng, curtains = false) => {
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(size, Math.floor(x + w));
+    const y1 = Math.min(size, Math.floor(y + h));
+    const den = Math.max(1, y1 - y0 - 1);
+    for (let py = y0; py < y1; py++) {
+      const t = (py - y0) / den;
+      for (let px = x0; px < x1; px++) {
+        const lx = px - x0;
+        const ly = py - y0;
+        const nx = lx / Math.max(1, w - 1);
+        const edgeAO = lx === 0 || ly === 0 ? 0.72 : 1.0;
+        let r = (topRgb[0] * (1 - t) + botRgb[0] * t) * edgeAO;
+        let g = (topRgb[1] * (1 - t) + botRgb[1] * t) * edgeAO;
+        let b = (topRgb[2] * (1 - t) + botRgb[2] * t) * edgeAO;
+        // Soft pixel curtain drape along outer edge
+        if (curtains && (nx < 0.22 - t * 0.08 || nx > 0.78 + t * 0.08)) {
+          const fold = ((lx & 1) ? 12 : -8);
+          r = r * 0.78 + 48 + fold;
+          g = g * 0.76 + 44 + fold;
+          b = b * 0.72 + 34 + fold;
+        }
+        // Sharp diagonal specular glint
+        const diag = lx + ly;
+        const spec = (diag >= 4 && diag <= 5 && ly >= 2 && ly <= 7) || (diag === 10 && ly >= 3 && ly <= 5);
+        if (spec) {
+          r = 255;
+          g = 248;
+          b = 224;
+        }
+        const grain = (rng() - 0.5) * 6;
+        const col = [r + grain, g + grain, b + grain];
+        set(px, py, col, 255, [col[0] * 0.92, col[1] * 0.78, col[2] * 0.52]);
+      }
+    }
+  };
+
+  const circle = (cx, cy, r, rgb, fill = true) => {
+    const r2 = r * r;
+    const ri2 = Math.max(0, (r - 1.3) * (r - 1.3));
+    for (let py = Math.floor(cy - r); py <= Math.ceil(cy + r); py++) {
+      for (let px = Math.floor(cx - r); px <= Math.ceil(cx + r); px++) {
+        const d2 = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+        if (d2 <= r2 && (fill || d2 >= ri2)) set(px, py, rgb);
+      }
+    }
+  };
+
+  const toTextures = () => {
+    ctxA.putImageData(imgA, 0, 0);
+    ctxE.putImageData(imgE, 0, 0);
+    return {
+      map: makePixelTexture(albedoC, THREE.SRGBColorSpace, 1, 1, THREE.ClampToEdgeWrapping),
+      emissiveMap: makePixelTexture(emitC, THREE.SRGBColorSpace, 1, 1, THREE.ClampToEdgeWrapping),
+    };
+  };
+
+  return { set, rect, stoneRect, glassPane, circle, toTextures };
+}
+
+function paintGaleria(seed, trimHi, trimMid, trimDark, innerBead, glassTop, glassBot) {
+  const p = createPixelPainter(NATIVE_TEX_SIZE);
+  const rng = mulberry32(seed);
+  // Cornice overhang (stepped silhouette at top)
+  p.rect(2, 4, 124, 4, trimHi);
+  p.rect(4, 8, 120, 4, trimMid);
+  p.rect(6, 12, 116, 3, trimDark);
+
+  // Main wooden gallery frame body
+  p.rect(6, 15, 116, 97, trimMid);
+  p.rect(6, 15, 4, 97, trimDark);
+  p.rect(118, 15, 4, 97, trimDark);
+  p.rect(10, 15, 2, 97, trimHi);
+  p.rect(116, 15, 2, 97, trimHi);
+
+  // Three glazed bays with decorative transom lights
+  const bays = [13, 48, 83];
+  for (let bi = 0; bi < 3; bi++) {
+    const bx = bays[bi];
+    // Transom frieze pane
+    p.rect(bx - 1, 17, 34, 14, trimDark);
+    p.glassPane(bx, 18, 32, 12, glassTop, [glassBot[0] + 18, glassBot[1] + 14, glassBot[2]], rng, false);
+    // Diamond/fan muntins in transom
+    for (let i = 0; i < 6; i++) {
+      p.set(bx + 15 - i * 2, 18 + i * 2, innerBead);
+      p.set(bx + 16 + i * 2, 18 + i * 2, innerBead);
+      p.set(bx + 15 - i * 2, 19 + i * 2, innerBead);
+      p.set(bx + 16 + i * 2, 19 + i * 2, innerBead);
+    }
+    p.rect(bx + 15, 18, 2, 12, innerBead);
+
+    // Horizontal gallery divider rail
+    p.rect(bx - 2, 31, 36, 4, trimHi);
+    p.rect(bx - 2, 34, 36, 2, trimDark);
+
+    // Main 2×3 glass panes
+    p.rect(bx - 1, 36, 34, 56, trimDark);
+    const pw = 14;
+    const ph = 16;
+    for (let gy = 0; gy < 3; gy++) {
+      for (let gx = 0; gx < 2; gx++) {
+        const px = bx + 1 + gx * 16;
+        const py = 38 + gy * 18;
+        const warmth = gy === 2 ? -22 : gy === 0 ? 10 : 0;
+        const tCol = [glassTop[0] + warmth, glassTop[1] + warmth * 0.8, glassTop[2] + warmth * 0.4];
+        const bCol = [glassBot[0] + warmth, glassBot[1] + warmth * 0.7, glassBot[2] + warmth * 0.3];
+        p.glassPane(px, py, pw, ph, tCol, bCol, rng, bi !== 1 && gy < 2);
+        // Inner sash beading
+        p.rect(px - 1, py - 1, pw + 2, 1, innerBead);
+        p.rect(px - 1, py + ph, pw + 2, 1, trimDark);
+      }
+    }
+    p.rect(bx + 15, 36, 2, 56, innerBead);
+    p.rect(bx, 54, 32, 2, innerBead);
+    p.rect(bx, 72, 32, 2, innerBead);
+
+    // Wainscot apron panel
+    p.rect(bx, 96, 32, 14, trimDark);
+    p.rect(bx + 2, 98, 28, 10, trimMid);
+    p.rect(bx + 3, 99, 26, 1, trimHi);
+    p.rect(bx + 3, 107, 26, 1, trimDark);
+    // Decorative vertical slats or raised diamond
+    for (let sx = bx + 7; sx < bx + 28; sx += 6) {
+      p.rect(sx, 99, 1, 8, trimDark);
+    }
+  }
+
+  // Bay pilasters
+  p.rect(44, 15, 3, 97, trimHi);
+  p.rect(79, 15, 3, 97, trimHi);
+  // Horizontal apron sill
+  p.rect(4, 92, 120, 3, trimHi);
+  p.rect(4, 110, 120, 2, trimDark);
+
+  // Carved granite sill & twin stepped corbels
+  p.stoneRect(2, 112, 124, 6, [132, 134, 130], rng);
+  p.stoneRect(12, 118, 16, 6, [110, 112, 108], rng);
+  p.stoneRect(100, 118, 16, 6, [110, 112, 108], rng);
+  p.stoneRect(15, 124, 10, 3, [86, 88, 86], rng);
+  p.stoneRect(103, 124, 10, 3, [86, 88, 86], rng);
+  return p.toTextures();
+}
+
+function createOpeningTextures() {
+  // 1. Galería branca galega
+  const galeriaWhite = paintGaleria(
+    801,
+    [244, 240, 232],
+    [214, 208, 196],
+    [136, 130, 120],
+    [238, 232, 222],
+    [255, 236, 178],
+    [224, 146, 62]
+  );
+
+  // 2. Galería verde carruaje / azul
+  const galeriaGreen = paintGaleria(
+    802,
+    [76, 134, 114],
+    [44, 96, 82],
+    [24, 54, 46],
+    [218, 212, 194],
+    [255, 228, 164],
+    [214, 132, 58]
+  );
+
+  // 3. Balcón galego de forxa + geranios rojos
+  const balconyIron = (() => {
+    const p = createPixelPainter(NATIVE_TEX_SIZE);
+    const rng = mulberry32(803);
+    // Granite surround & keystone lintel
+    p.stoneRect(22, 8, 84, 12, [138, 140, 136], rng);
+    p.stoneRect(56, 4, 16, 16, [154, 156, 150], rng);
+    p.stoneRect(24, 20, 10, 76, [126, 128, 124], rng);
+    p.stoneRect(94, 20, 10, 76, [126, 128, 124], rng);
+
+    // French doors recessed behind iron railing
+    p.rect(34, 20, 60, 76, [218, 212, 200]);
+    p.rect(34, 20, 60, 2, [102, 96, 86]);
+    const doorLeft = 38;
+    const doorRight = 66;
+    for (const dx of [doorLeft, doorRight]) {
+      for (let gy = 0; gy < 3; gy++) {
+        const py = 24 + gy * 20;
+        p.glassPane(dx, py, 24, 17, [255, 230, 168], [218, 128, 52], rng, true);
+        p.rect(dx, py + 17, 24, 3, [216, 210, 198]);
+      }
+      // Wooden kick panel at bottom
+      p.rect(dx, 84, 24, 10, [186, 178, 166]);
+      p.rect(dx + 2, 86, 20, 6, [142, 134, 124]);
+    }
+    p.rect(62, 20, 4, 76, [146, 140, 130]);
+
+    // Cantilevered granite deck + carved corbels
+    p.stoneRect(6, 96, 116, 10, [132, 134, 130], rng);
+    p.rect(6, 105, 116, 2, [74, 76, 72]);
+    p.stoneRect(18, 106, 18, 10, [112, 114, 110], rng);
+    p.stoneRect(22, 116, 12, 7, [90, 92, 88], rng);
+    p.stoneRect(92, 106, 18, 10, [112, 114, 110], rng);
+    p.stoneRect(94, 116, 12, 7, [90, 92, 88], rng);
+
+    // Dark wrought-iron railing (transparent spaces outside doors!)
+    const iron = [28, 34, 42];
+    const ironHi = [68, 82, 98];
+    p.rect(10, 58, 108, 3, iron);
+    p.rect(10, 58, 108, 1, ironHi);
+    p.rect(10, 70, 108, 2, iron);
+    p.rect(10, 92, 108, 4, iron);
+    for (let bx = 12; bx <= 114; bx += 8) {
+      p.rect(bx, 60, 2, 34, iron);
+      p.rect(bx, 60, 1, 32, ironHi);
+    }
+    // Ornamental scrolls inside upper frieze & central medallion
+    for (let sx = 17; sx <= 110; sx += 16) {
+      p.circle(sx, 65, 3.2, iron, false);
+    }
+    p.circle(64, 81, 8.2, iron, false);
+    p.circle(64, 81, 4.5, ironHi, false);
+
+    // 3 Terracotta geranium flower pots perched on the balcony!
+    const potXs = [15, 55, 95];
+    const leafDark = [34, 78, 38];
+    const leafHi = [64, 128, 56];
+    const flowerDark = [158, 28, 34];
+    const flowerMid = [220, 46, 48];
+    const flowerHi = [255, 106, 98];
+    for (let i = 0; i < potXs.length; i++) {
+      const px = potXs[i];
+      // Terracotta pot
+      p.rect(px + 1, 84, 16, 4, [198, 92, 62]);
+      p.rect(px + 2, 85, 14, 1, [228, 122, 86]);
+      p.rect(px + 3, 88, 12, 8, [164, 70, 46]);
+      p.rect(px + 4, 89, 3, 6, [196, 90, 60]);
+      // Lush leaves
+      p.circle(px + 6, 81, 5.0, leafDark);
+      p.circle(px + 12, 81, 4.8, leafDark);
+      p.circle(px + 9, 77, 4.5, leafHi);
+      p.circle(px + 4, 83, 3.2, leafHi);
+      p.circle(px + 14, 83, 3.2, leafHi);
+      // Red geranium clusters
+      p.circle(px + 6, 75, 2.8, flowerDark);
+      p.circle(px + 6, 74, 2.0, flowerMid);
+      p.set(px + 6, 73, flowerHi);
+      p.circle(px + 12, 76, 2.7, flowerDark);
+      p.circle(px + 12, 75, 1.9, flowerMid);
+      p.set(px + 13, 74, flowerHi);
+      if (i === 1) {
+        p.circle(px + 9, 71, 2.4, flowerMid);
+        p.set(px + 9, 70, flowerHi);
+      }
+    }
+    return p.toTextures();
+  })();
+
+  // 4. Ventá tradicional con contraventás (wooden louvered shutters + carved granite lintel & sill)
+  const windowShutter = (() => {
+    const p = createPixelPainter(NATIVE_TEX_SIZE);
+    const rng = mulberry32(804);
+    // Carved granite lintel + keystone + jambs + sill
+    p.stoneRect(22, 8, 84, 14, [138, 140, 136], rng);
+    p.stoneRect(56, 4, 16, 18, [156, 158, 152], rng);
+    p.stoneRect(26, 22, 10, 82, [126, 128, 124], rng);
+    p.stoneRect(92, 22, 10, 82, [126, 128, 124], rng);
+    p.stoneRect(20, 104, 88, 10, [136, 138, 134], rng);
+    p.stoneRect(26, 114, 14, 6, [104, 106, 102], rng);
+    p.stoneRect(88, 114, 14, 6, [104, 106, 102], rng);
+
+    // Cream sash & glowing warm 2×3 glass panes
+    p.rect(36, 22, 56, 82, [224, 218, 206]);
+    for (let gy = 0; gy < 3; gy++) {
+      for (let gx = 0; gx < 2; gx++) {
+        const px = 40 + gx * 25;
+        const py = 26 + gy * 25;
+        p.glassPane(px, py, 22, 22, [255, 232, 170], [218, 128, 52], rng, gy < 2);
+      }
+    }
+    p.rect(62, 22, 3, 82, [228, 222, 210]);
+    p.rect(36, 48, 56, 3, [228, 222, 210]);
+    p.rect(36, 73, 56, 3, [228, 222, 210]);
+
+    // Folded open louvered wooden shutters (left & right wings)
+    const shMain = [60, 106, 118];
+    const shHi = [90, 140, 152];
+    const shDark = [30, 56, 66];
+    const iron = [28, 32, 38];
+    for (const sx of [4, 101]) {
+      p.rect(sx, 22, 23, 82, shDark);
+      p.rect(sx + 1, 23, 21, 80, shMain);
+      p.rect(sx + 2, 24, 2, 78, shHi);
+      p.rect(sx + 19, 24, 2, 78, shDark);
+      // Horizontal louver slats
+      for (let ly = 28; ly < 98; ly += 4) {
+        p.rect(sx + 4, ly, 15, 2, shDark);
+        p.rect(sx + 4, ly + 2, 15, 1, shHi);
+      }
+      p.rect(sx + 3, 60, 17, 4, shMain);
+      p.rect(sx + 3, 60, 17, 1, shHi);
+      // Iron hinges & bottom holdback dog
+      const hx = sx < 64 ? sx + 19 : sx;
+      p.rect(hx, 32, 4, 3, iron);
+      p.rect(hx, 90, 4, 3, iron);
+      p.rect(sx + 10, 99, 3, 5, iron);
+    }
+    return p.toTextures();
+  })();
+
+  // 5a. Portal de pedra e castiñeiro (solid chestnut door with carved granite surround)
+  const door = (() => {
+    const p = createPixelPainter(NATIVE_TEX_SIZE);
+    const rng = mulberry32(805);
+    // Dressed granite surround (alternating ashlar jamb stones)
+    p.stoneRect(12, 8, 104, 18, [138, 140, 136], rng);
+    p.stoneRect(54, 4, 20, 22, [158, 160, 154], rng);
+    for (let j = 0; j < 5; j++) {
+      const jy = 26 + j * 19;
+      const w = (j & 1) ? 20 : 16;
+      p.stoneRect(28 - w, jy, w, 18, [126 + (j & 1) * 10, 128 + (j & 1) * 10, 124], rng);
+      p.stoneRect(100, jy, w, 18, [126 + ((j + 1) & 1) * 10, 128 + ((j + 1) & 1) * 10, 124], rng);
+    }
+    // Warm porch fanlight transom
+    p.rect(28, 26, 72, 16, [44, 30, 22]);
+    p.glassPane(30, 28, 68, 12, [255, 226, 156], [218, 128, 48], rng, false);
+    for (let ix = 42; ix < 90; ix += 14) p.rect(ix, 28, 2, 12, [34, 38, 44]);
+    p.rect(28, 42, 72, 4, [66, 42, 26]);
+
+    // Heavy double chestnut plank doors
+    const wBase = [98, 60, 38];
+    const wHi = [128, 82, 52];
+    const wDark = [52, 30, 18];
+    p.rect(28, 46, 72, 74, wBase);
+    for (let px = 28; px < 100; px += 9) {
+      p.rect(px, 46, 1, 74, wDark);
+      p.rect(px + 1, 46, 1, 74, wHi);
+    }
+    // Raised door panels
+    for (const dx of [33, 68]) {
+      for (const [py, ph] of [[52, 24], [84, 28]]) {
+        p.rect(dx, py, 26, ph, wDark);
+        p.rect(dx + 2, py + 2, 22, ph - 4, wBase);
+        p.rect(dx + 3, py + 3, 20, 2, wHi);
+        p.rect(dx + 3, py + ph - 4, 20, 2, wDark);
+      }
+    }
+    // Center stile, iron studs & brass ring knockers
+    p.rect(62, 46, 4, 74, wDark);
+    p.rect(63, 46, 1, 74, wHi);
+    for (let sy = 50; sy <= 114; sy += 16) {
+      p.rect(30, sy, 2, 2, [34, 38, 44]);
+      p.rect(96, sy, 2, 2, [34, 38, 44]);
+    }
+    p.circle(55, 80, 3.2, [196, 158, 76], false);
+    p.circle(73, 80, 3.2, [196, 158, 76], false);
+    p.rect(54, 76, 3, 3, [224, 184, 96]);
+    p.rect(72, 76, 3, 3, [224, 184, 96]);
+    // Solid granite doorstep plinth
+    p.stoneRect(6, 119, 116, 8, [120, 122, 118], rng);
+    return p.toTextures();
+  })();
+
+  // 5b. Escaparate iluminado (traditional Galician lit shopfront with striped awning)
+  const shopfront = (() => {
+    const p = createPixelPainter(NATIVE_TEX_SIZE);
+    const rng = mulberry32(806);
+    const trim = [38, 56, 70];
+    const trimHi = [62, 88, 108];
+    const gold = [206, 166, 82];
+
+    // Cornice & heritage signboard fascia
+    p.rect(4, 6, 120, 6, trimHi);
+    p.rect(6, 12, 116, 14, trim);
+    p.rect(10, 14, 108, 10, [26, 38, 48]);
+    p.rect(10, 14, 108, 1, gold);
+    p.rect(10, 23, 108, 1, gold);
+    // Crisp golden pixel lettering motif
+    for (let lx = 22; lx < 104; lx += 7) {
+      const w = (hash2i(lx, 9, 806) & 1) ? 4 : 5;
+      p.rect(lx, 17, w, 4, gold);
+      p.set(lx + 1, 18, [26, 38, 48]);
+    }
+
+    // Striped red & cream canvas awning with scalloped valance
+    for (let x = 4; x < 124; x++) {
+      const stripe = Math.floor((x - 4) / 8) % 2 === 0;
+      const col = stripe ? [164, 46, 46] : [234, 224, 200];
+      const dark = stripe ? [116, 28, 28] : [188, 176, 152];
+      p.rect(x, 26, 1, 12, col);
+      p.rect(x, 36, 1, 2, dark);
+      const wave = ((x - 4) % 8) >= 1 && ((x - 4) % 8) <= 6;
+      p.rect(x, 38, 1, wave ? 4 : 2, dark);
+    }
+
+    // Outer pilasters & shop surround
+    p.rect(6, 42, 6, 82, trim);
+    p.rect(116, 42, 6, 82, trim);
+    p.rect(40, 42, 5, 82, trim);
+    p.rect(12, 42, 104, 4, [24, 34, 42]);
+
+    // Left glazed entry door
+    p.rect(12, 46, 28, 76, trimHi);
+    p.glassPane(15, 50, 22, 44, [255, 228, 162], [220, 134, 54], rng, false);
+    p.rect(15, 98, 22, 18, trim);
+    p.rect(17, 114, 18, 6, [188, 150, 74]);
+    p.rect(34, 86, 3, 7, gold);
+
+    // Wide illuminated shop display window
+    p.glassPane(46, 46, 69, 58, [255, 238, 184], [228, 152, 68], rng, false);
+    // Interior silhouetted shelves with warm local goods (bottles, jars, loaves)
+    for (const sy of [70, 88]) {
+      p.rect(48, sy, 65, 2, [96, 56, 32]);
+      for (let gx = 52; gx < 108; gx += 7) {
+        const h = 6 + (hash2i(gx, sy, 806) % 6);
+        const tint = (hash2i(gx, sy, 13) & 3);
+        const itemCol =
+          tint === 0 ? [156, 66, 42] : tint === 1 ? [62, 106, 76] : tint === 2 ? [178, 126, 56] : [118, 72, 46];
+        p.rect(gx, sy - h, 4, h, itemCol);
+        p.set(gx + 1, sy - h + 1, [238, 210, 154]);
+      }
+    }
+    // Delicate window mullions
+    p.rect(80, 46, 2, 58, trim);
+    p.rect(46, 74, 69, 2, trim);
+
+    // Dressed granite stallriser & threshold plinth
+    p.stoneRect(45, 104, 71, 20, [118, 120, 116], rng);
+    p.stoneRect(6, 121, 116, 6, [98, 100, 96], rng);
+    return p.toTextures();
+  })();
+
+  return {
+    galeriaWhite,
+    galeriaGreen,
+    balconyIron,
+    windowShutter,
+    door,
+    shopfront,
+  };
 }
 
 function createLampConeTexture() {
@@ -866,6 +1607,9 @@ export function buildCuntisHD2DWorld(
   const sharedUniforms = {
     uTime: { value: 0 },
     uFocusPos: { value: new THREE.Vector3(0, 10, 0) },
+    uRainAlpha: { value: 1.0 },
+    uRainCenter: { value: new THREE.Vector3(0, 16, 0) },
+    uCameraPos: { value: new THREE.Vector3(0, 22, 20) },
   };
 
   // ---------- 1. Elevation interpolation (row 0 = maxZ, row N-1 = minZ, col 0 = minX) ----------
@@ -960,14 +1704,49 @@ export function buildCuntisHD2DWorld(
       vertexColors: true,
       roughness: 0.85,
       metalness: 0.05,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(1.0, 1.0),
+    }),
+    graniteMasonry: new THREE.MeshStandardMaterial({
+      ...pbr.graniteMasonry,
+      vertexColors: true,
+      roughness: 0.90,
+      metalness: 0.03,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+    }),
+    graniteOchre: new THREE.MeshStandardMaterial({
+      ...pbr.graniteOchre,
+      vertexColors: true,
+      roughness: 0.84,
+      metalness: 0.04,
+      normalScale: new THREE.Vector2(1.02, 1.02),
     }),
     stucco: new THREE.MeshStandardMaterial({
       ...pbr.stucco,
       vertexColors: true,
       roughness: 0.88,
       metalness: 0.02,
-      normalScale: new THREE.Vector2(0.6, 0.6),
+      normalScale: new THREE.Vector2(0.65, 0.65),
+    }),
+    stuccoWhite: new THREE.MeshStandardMaterial({
+      ...pbr.stuccoWhite,
+      vertexColors: true,
+      roughness: 0.86,
+      metalness: 0.02,
+      normalScale: new THREE.Vector2(0.60, 0.60),
+    }),
+    stuccoTerracotta: new THREE.MeshStandardMaterial({
+      ...pbr.stuccoTerracotta,
+      vertexColors: true,
+      roughness: 0.87,
+      metalness: 0.02,
+      normalScale: new THREE.Vector2(0.68, 0.68),
+    }),
+    stuccoSlate: new THREE.MeshStandardMaterial({
+      ...pbr.stuccoSlate,
+      vertexColors: true,
+      roughness: 0.85,
+      metalness: 0.03,
+      normalScale: new THREE.Vector2(0.65, 0.65),
     }),
     roofTile: new THREE.MeshStandardMaterial({
       ...pbr.roofTile,
@@ -1081,6 +1860,7 @@ export function buildCuntisHD2DWorld(
   const cobbleBucket = createBucket();
   const bridgeParapetBucket = createBucket();
   const roadSegments = []; // For keeping trees/lamps out of roads
+  const roadGrid = new Map(); // Spatial hash for fast street-facing door/shopfront checks
 
   const roads = osmData?.roads || [];
   for (const road of roads) {
@@ -1112,7 +1892,25 @@ export function buildCuntisHD2DWorld(
       const a = pts[i];
       const b = pts[i + 1];
       if (Math.hypot(a[0], a[1]) < 520 || Math.hypot(b[0], b[1]) < 520) {
-        roadSegments.push([a[0], a[1], b[0], b[1], style.width * 0.5 + 1.1]);
+        const seg = [a[0], a[1], b[0], b[1], style.width * 0.5 + 1.1];
+        roadSegments.push(seg);
+        if (road.type !== 'track' && road.type !== 'path') {
+          const minRx = Math.floor((Math.min(a[0], b[0]) - 20) / ROAD_CELL);
+          const maxRx = Math.floor((Math.max(a[0], b[0]) + 20) / ROAD_CELL);
+          const minRz = Math.floor((Math.min(a[1], b[1]) - 20) / ROAD_CELL);
+          const maxRz = Math.floor((Math.max(a[1], b[1]) + 20) / ROAD_CELL);
+          for (let rx = minRx; rx <= maxRx; rx++) {
+            for (let rz = minRz; rz <= maxRz; rz++) {
+              const rKey = `${rx},${rz}`;
+              let rList = roadGrid.get(rKey);
+              if (!rList) {
+                rList = [];
+                roadGrid.set(rKey, rList);
+              }
+              rList.push(seg);
+            }
+          }
+        }
       }
     }
   }
@@ -1258,6 +2056,52 @@ export function buildCuntisHD2DWorld(
     return mat;
   }
 
+  function isFacingStreet(mx, mz, nx, nz) {
+    const cx = Math.floor(mx / ROAD_CELL);
+    const cz = Math.floor(mz / ROAD_CELL);
+    const list = roadGrid.get(`${cx},${cz}`);
+    if (!list) return false;
+    const maxDistSq = 18 * 18;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      const abx = s[2] - s[0];
+      const abz = s[3] - s[1];
+      const lenSq = abx * abx + abz * abz;
+      const t = lenSq < 1e-8 ? 0 : clamp(((mx - s[0]) * abx + (mz - s[1]) * abz) / lenSq, 0, 1);
+      const px = s[0] + abx * t;
+      const pz = s[1] + abz * t;
+      const vx = px - mx;
+      const vz = pz - mz;
+      const dSq = vx * vx + vz * vz;
+      if (dSq > 1e-4 && dSq <= maxDistSq) {
+        const d = Math.sqrt(dSq);
+        if ((nx * vx + nz * vz) / d > 0.35) return true;
+      }
+    }
+    return false;
+  }
+
+  function selectWallKey(bHash, distCenter, isHero) {
+    if (isHero) return 'granite';
+    const roll = bHash % 100;
+    if (distCenter < 95) {
+      if (roll < 26) return 'granite';
+      if (roll < 42) return 'graniteMasonry';
+      if (roll < 56) return 'graniteOchre';
+      if (roll < 72) return 'stucco';
+      if (roll < 84) return 'stuccoWhite';
+      if (roll < 93) return 'stuccoTerracotta';
+      return 'stuccoSlate';
+    }
+    if (roll < 14) return 'granite';
+    if (roll < 28) return 'graniteMasonry';
+    if (roll < 38) return 'graniteOchre';
+    if (roll < 56) return 'stucco';
+    if (roll < 74) return 'stuccoWhite';
+    if (roll < 88) return 'stuccoTerracotta';
+    return 'stuccoSlate';
+  }
+
   const chunkMap = new Map();
   function getChunk(cx, cz) {
     const key = `${cx},${cz}`;
@@ -1265,20 +2109,13 @@ export function buildCuntisHD2DWorld(
     if (!ch) {
       const group = new THREE.Group();
       group.name = `BuildingChunk_${cx}_${cz}`;
+      const buckets = {};
+      for (const bk of ALL_CHUNK_KEYS) buckets[bk] = createBucket();
       ch = {
         key,
         group,
         box: new THREE.Box3(),
-        buckets: {
-          granite: createBucket(),
-          stucco: createBucket(),
-          roofTile: createBucket(),
-          roofTileBright: createBucket(),
-          roofTileAged: createBucket(),
-          roofTileMossy: createBucket(),
-          roofSlate: createBucket(),
-          roofZinc: createBucket(),
-        },
+        buckets,
         photoMeshes: [],
       };
       chunkMap.set(key, ch);
@@ -1310,8 +2147,25 @@ export function buildCuntisHD2DWorld(
     collisionBuildings.push(bCol);
   }
 
-  const windowMatrices = [];
+  const openingLists = {
+    galeriaWhite: [],
+    galeriaGreen: [],
+    balconyIron: [],
+    windowShutter: [],
+    door: [],
+    shopfront: [],
+  };
   const winDummy = new THREE.Object3D();
+  const pushOpening = (type, wx, wy, wz, yaw, sx = 1, sy = 1, tint = null) => {
+    const arr = openingLists[type];
+    if (!arr || arr.length >= OPENING_CAPS[type]) return false;
+    winDummy.position.set(wx, wy, wz);
+    winDummy.rotation.set(0, yaw, 0);
+    winDummy.scale.set(sx, sy, 1);
+    winDummy.updateMatrix();
+    arr.push({ matrix: winDummy.matrix.clone(), tint });
+    return true;
+  };
   const sortedBuildings = (buildingsData?.buildings || [])
     .map((bld) => {
       const { ring, origSegIdx } = stripClosingAndDupes(bld.pts);
@@ -1382,16 +2236,37 @@ export function buildCuntisHD2DWorld(
     const bHash = hashString(bld.id || `${centX.toFixed(1)}_${centZ.toFixed(1)}`);
     const isHero =
       bld.refcat === '4903601NH3240S' || bld.refcat === '4904010NH3240S';
-    const wallKey =
-      isHero || distCenter < 95 || (bHash & 15) < 7 ? 'granite' : 'stucco';
+    const wallKey = selectWallKey(bHash, distCenter, isHero);
     const wallBucket = chunk.buckets[wallKey];
 
-    // Subtle Galician palette variation per building via vertex colors
-    const tintR = wallKey === 'granite' ? 0.88 + ((bHash % 19) / 19) * 0.2 : 0.82 + ((bHash % 23) / 23) * 0.24;
-    const tintG = wallKey === 'granite' ? 0.88 + (((bHash >> 4) % 17) / 17) * 0.18 : 0.81 + (((bHash >> 4) % 19) / 19) * 0.22;
-    const tintB = wallKey === 'granite' ? 0.84 + (((bHash >> 8) % 17) / 17) * 0.18 : 0.78 + (((bHash >> 8) % 17) / 17) * 0.18;
+    // Subtle Galician palette variation per building via vertex colors (preserves crisp texture hues)
+    const isStone = wallKey.startsWith('granite');
+    const tintBase = isStone ? 0.90 : 0.91;
+    const tintSpan = isStone ? 0.14 : 0.13;
+    const tintR = tintBase + ((bHash % 19) / 19) * tintSpan;
+    const tintG = tintBase + (((bHash >> 4) % 17) / 17) * (tintSpan * 0.92);
+    const tintB = tintBase + (((bHash >> 8) % 17) / 17) * (tintSpan * 0.88);
     const wallColTop = [tintR, tintG, tintB];
-    const wallColBot = [tintR * 0.72, tintG * 0.72, tintB * 0.74];
+    const wallColBot = [tintR * 0.72, tintG * 0.72, tintB * 0.75];
+
+    // Coherent per-building upper-floor fenestration style
+    const galRoll = (bHash >> 12) % 100;
+    const preferGaleria =
+      floors >= 2 && galRoll < (distCenter < 150 ? 48 : 30)
+        ? galRoll % 2 === 0
+          ? 'galeriaWhite'
+          : 'galeriaGreen'
+        : null;
+    const preferBalcony = floors >= 2 && ((bHash >> 16) % 100) < 58;
+    const shutterTint = (() => {
+      const pick = (bHash >> 20) % 4;
+      if (pick === 0) return [0.95, 1.0, 1.04]; // slate-teal heritage
+      if (pick === 1) return [0.84, 1.02, 0.90]; // coastal sage-green
+      if (pick === 2) return [0.92, 0.96, 1.06]; // Atlantic blue
+      return [1.0, 0.95, 0.92]; // warm weathered grey-teal
+    })();
+    const galGreenTint =
+      ((bHash >> 22) & 1) === 0 ? [0.94, 1.02, 0.96] : [0.84, 0.96, 1.08];
 
     const rng = mulberry32(bHash);
     const nPts = ring.length;
@@ -1489,31 +2364,116 @@ export function buildCuntisHD2DWorld(
         wallColBot, wallColTop, wallColBot
       );
 
-      // Instanced warm glowing Galician windows / galerías
-      if (
-        !isHero &&
-        distCenter < 450 &&
-        segLen >= 3.2 &&
-        windowMatrices.length < MAX_WINDOWS
-      ) {
-        const cols = Math.min(5, Math.floor((segLen - 0.8) / 2.9));
+      // Instanced Galician architectural openings (5 distinct 128×128 types)
+      if (!isHero && distCenter < 450 && segLen >= 2.3) {
         const yaw = Math.atan2(nx, nz);
-        const groundAtMid = getGroundY((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5);
+        const midX = (p0[0] + p1[0]) * 0.5;
+        const midZ = (p0[1] + p1[1]) * 0.5;
+        const facingStreet = isFacingStreet(midX, midZ, nx, nz);
+        let doorPlacedOnEdge = false;
+
         for (let fl = 0; fl < floors; fl++) {
-          const wy = groundAtMid + 1.55 + fl * FLOOR_HEIGHT;
-          if (wy + 0.85 > yTop) continue;
+          const isGround = fl === 0;
+          const isTop = fl === floors - 1;
+          const spacing =
+            isGround && facingStreet && segLen >= 3.6
+              ? 3.8
+              : preferGaleria && ((isTop && fl >= 1) || (fl === 1 && floors === 2))
+                ? 3.4
+                : 3.1;
+          const cols = Math.min(5, Math.floor((segLen - 0.5) / spacing));
+          if (cols <= 0) continue;
+          const slotW = segLen / cols;
+
           for (let ci = 0; ci < cols; ci++) {
-            if (windowMatrices.length >= MAX_WINDOWS) break;
-            if (rng() > 0.54) continue;
             const t = (ci + 0.5) / cols;
-            const wx = p0[0] + dx * t + nx * 0.08;
-            const wz = p0[1] + dz * t + nz * 0.08;
-            winDummy.position.set(wx, wy, wz);
-            winDummy.rotation.set(0, yaw, 0);
-            const ws = fl === 0 ? 0.92 : 1.0 + (rng() - 0.5) * 0.08;
-            winDummy.scale.set(ws, 1.0, 1.0);
-            winDummy.updateMatrix();
-            windowMatrices.push(winDummy.matrix.clone());
+            const bx = p0[0] + dx * t;
+            const bz = p0[1] + dz * t;
+            const gY = getGroundY(bx, bz);
+            const floorBaseY = gY + fl * FLOOR_HEIGHT;
+
+            // Ground floor street-facing portals & lit local shopfronts
+            if (isGround && facingStreet && !doorPlacedOnEdge) {
+              const wantShop =
+                slotW >= 2.85 &&
+                rng() < (distCenter < 175 ? 0.52 : 0.18) &&
+                floorBaseY + 2.65 <= yTop - 0.08;
+              if (wantShop) {
+                const ok = pushOpening(
+                  'shopfront',
+                  bx + nx * 0.09,
+                  floorBaseY + 1.28,
+                  bz + nz * 0.09,
+                  yaw
+                );
+                if (ok) {
+                  doorPlacedOnEdge = true;
+                  continue;
+                }
+              } else if (slotW >= 1.85 && rng() < 0.72 && floorBaseY + 2.45 <= yTop - 0.08) {
+                const ok = pushOpening(
+                  'door',
+                  bx + nx * 0.085,
+                  floorBaseY + 1.18,
+                  bz + nz * 0.085,
+                  yaw
+                );
+                if (ok) {
+                  doorPlacedOnEdge = true;
+                  continue;
+                }
+              }
+            }
+
+            if (rng() > (facingStreet ? 0.68 : 0.44)) continue;
+
+            // Upper floors: coherent Galician galerías, wrought-iron balconies, louvered shutters
+            const useGaleria =
+              !isGround &&
+              preferGaleria &&
+              slotW >= 2.1 &&
+              ((facingStreet && isTop) || (fl === floors - 1 && rng() < 0.65) || (fl === 1 && floors >= 3 && rng() < 0.35));
+            const useBalcony =
+              !isGround &&
+              !useGaleria &&
+              preferBalcony &&
+              facingStreet &&
+              fl === 1 &&
+              slotW >= 1.85 &&
+              rng() < 0.72;
+
+            if (useGaleria && floorBaseY + 2.62 <= yTop - 0.08) {
+              pushOpening(
+                preferGaleria,
+                bx + nx * 0.11,
+                floorBaseY + 1.48,
+                bz + nz * 0.11,
+                yaw,
+                1.0,
+                1.0,
+                preferGaleria === 'galeriaGreen' ? galGreenTint : null
+              );
+            } else if (useBalcony && floorBaseY + 2.55 <= yTop - 0.08) {
+              pushOpening(
+                'balconyIron',
+                bx + nx * 0.13,
+                floorBaseY + 1.40,
+                bz + nz * 0.13,
+                yaw
+              );
+            } else if (slotW >= 1.65 && floorBaseY + 2.38 <= yTop - 0.08) {
+              const ws = isGround ? 0.92 : 0.96 + rng() * 0.09;
+              pushOpening(
+                'windowShutter',
+                bx + nx * 0.085,
+                floorBaseY + 1.56,
+                bz + nz * 0.085,
+                yaw,
+                ws,
+                1.0,
+                shutterTint
+              );
+            }
           }
         }
       }
@@ -1701,25 +2661,49 @@ export function buildCuntisHD2DWorld(
     return false;
   }
 
-  // ---------- 7. Instanced Glowing Windows ----------
-  if (windowMatrices.length > 0) {
-    const winTex = createWindowTexture();
-    const winGeo = new THREE.PlaneGeometry(0.95, 1.38);
-    const winMat = new THREE.MeshStandardMaterial({
-      map: winTex,
-      emissiveMap: winTex,
-      emissive: 0xffb866,
-      emissiveIntensity: 1.45,
-      roughness: 0.25,
-      metalness: 0.1,
+  // ---------- 7. Instanced Architectural Openings (5 Crisp 128×128 Galician Types) ----------
+  const openingTex = createOpeningTextures();
+  const openingSpecs = [
+    { key: 'galeriaWhite', name: 'GaleriaWhiteOpenings', w: 1.80, h: 2.25, emissiveIntensity: 1.48, roughness: 0.58 },
+    { key: 'galeriaGreen', name: 'GaleriaGreenOpenings', w: 1.80, h: 2.25, emissiveIntensity: 1.48, roughness: 0.58 },
+    { key: 'balconyIron', name: 'BalconyIronOpenings', w: 1.55, h: 2.20, emissiveIntensity: 1.45, roughness: 0.62 },
+    { key: 'windowShutter', name: 'WindowShutterOpenings', w: 1.42, h: 1.52, emissiveIntensity: 1.45, roughness: 0.64 },
+    { key: 'door', name: 'DoorAndShopDoors', w: 1.55, h: 2.45, emissiveIntensity: 1.35, roughness: 0.78 },
+    { key: 'shopfront', name: 'DoorAndShopFronts', w: 2.55, h: 2.65, emissiveIntensity: 1.65, roughness: 0.62 },
+  ];
+  const tmpTint = new THREE.Color();
+  for (const spec of openingSpecs) {
+    const items = openingLists[spec.key];
+    if (!items || items.length === 0) continue;
+    const tSet = openingTex[spec.key];
+    const geo = new THREE.PlaneGeometry(spec.w, spec.h);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tSet.map,
+      emissiveMap: tSet.emissiveMap,
+      emissive: 0xffffff,
+      emissiveIntensity: spec.emissiveIntensity,
+      alphaTest: 0.5,
+      transparent: false,
+      roughness: spec.roughness,
+      metalness: spec.key === 'balconyIron' ? 0.18 : 0.06,
     });
-    const winMesh = new THREE.InstancedMesh(winGeo, winMat, windowMatrices.length);
-    for (let i = 0; i < windowMatrices.length; i++) {
-      winMesh.setMatrixAt(i, windowMatrices[i]);
+    const inst = new THREE.InstancedMesh(geo, mat, items.length);
+    let hasTint = false;
+    for (let i = 0; i < items.length; i++) {
+      inst.setMatrixAt(i, items[i].matrix);
+      if (items[i].tint) {
+        tmpTint.setRGB(items[i].tint[0], items[i].tint[1], items[i].tint[2]);
+        inst.setColorAt(i, tmpTint);
+        hasTint = true;
+      } else {
+        tmpTint.setRGB(1, 1, 1);
+        inst.setColorAt(i, tmpTint);
+      }
     }
-    winMesh.instanceMatrix.needsUpdate = true;
-    winMesh.name = 'GlowingWindows';
-    worldGroup.add(winMesh);
+    inst.instanceMatrix.needsUpdate = true;
+    if (hasTint && inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.name = spec.name;
+    worldGroup.add(inst);
   }
 
   // ---------- 8. Instanced Warm Streetlamps + Additive Volumetric Mist Cones ----------
@@ -2022,12 +3006,17 @@ export function buildCuntisHD2DWorld(
     uniforms: {
       uTime: sharedUniforms.uTime,
       uFocusPos: sharedUniforms.uFocusPos,
+      uRainAlpha: sharedUniforms.uRainAlpha,
+      uRainCenter: sharedUniforms.uRainCenter,
+      uCameraPos: sharedUniforms.uCameraPos,
     },
     vertexShader: /* glsl */ `
       attribute vec3 aOffset;
       attribute float aSpeed;
       uniform float uTime;
-      uniform vec3 uFocusPos;
+      uniform float uRainAlpha;
+      uniform vec3 uRainCenter;
+      uniform vec3 uCameraPos;
       varying float vAlpha;
 
       void main() {
@@ -2035,22 +3024,25 @@ export function buildCuntisHD2DWorld(
         vec3 p = aOffset;
         p.y -= uTime * (19.0 * aSpeed);
         p.x -= uTime * (2.4 * aSpeed);
-        vec3 rel = mod(p - uFocusPos + box * 0.5, box) - box * 0.5;
-        vec3 worldCenter = uFocusPos + rel + vec3(0.0, 6.0, 0.0);
+        vec3 rel = mod(p - uRainCenter + box * 0.5, box) - box * 0.5;
+        vec3 worldCenter = uRainCenter + rel;
 
         // Camera-aligned thin diagonal rain streak
         vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
         vec3 streakDir = normalize(vec3(0.12, 1.0, 0.04));
         vec3 worldPos = worldCenter + camRight * position.x + streakDir * (position.y * (0.85 + 0.35 * aSpeed));
 
+        // Fade near camera lens (< 2.8m) and far box edges
+        float fadeNearCam = smoothstep(2.8, 6.2, length(worldCenter - uCameraPos));
         float fadeEdge = 1.0 - smoothstep(24.0, 36.0, length(rel.xz));
-        vAlpha = (0.24 + 0.16 * uv.y) * fadeEdge;
+        vAlpha = (0.24 + 0.16 * uv.y) * fadeEdge * fadeNearCam * uRainAlpha;
         gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
       varying float vAlpha;
       void main() {
+        if (vAlpha <= 0.004) discard;
         gl_FragColor = vec4(0.68, 0.80, 0.94, vAlpha);
       }
     `,
@@ -2171,28 +3163,73 @@ export function buildCuntisHD2DWorld(
   termasSteam.position.set(landmarks.termas.x + 2, landmarks.termas.y + 2.0, landmarks.termas.z - 2);
   worldGroup.add(termasSteam);
 
-  // ---------- 13. Update, Dynamic Zoom Fog & Frustum Culling ----------
+  // ---------- 13. Update, Dynamic Zoom Fog, Camera-Adaptive Rain & Frustum Culling ----------
   const frustum = new THREE.Frustum();
   const projScreenMatrix = new THREE.Matrix4();
+  const camForward = new THREE.Vector3();
+  const rainMid = new THREE.Vector3();
+  const rainRayPt = new THREE.Vector3();
+  const rainOffset = new THREE.Vector3();
+  let lastCamDist = 16.5;
+
+  function rainAlphaFromMetric(metric) {
+    const t = clamp((metric - 18) / (56 - 18), 0, 1);
+    const smooth = t * t * (3 - 2 * t);
+    return 1.0 + (0.08 - 1.0) * smooth;
+  }
 
   function setCameraDistance(dist) {
     if (!Number.isFinite(dist)) return;
+    lastCamDist = dist;
     const t = clamp((dist - 15) / (95 - 15), 0, 1);
     const eased = t * (2 - t);
     if (scene.fog && scene.fog.isFogExp2) {
       scene.fog.density = 0.0052 + (0.0014 - 0.0052) * eased;
     }
+    sharedUniforms.uRainAlpha.value = rainAlphaFromMetric(dist);
     const fp = sharedUniforms.uFocusPos.value;
     skyDome.position.set(fp.x, fp.y, fp.z);
   }
 
-  function update(dt, elapsed, focusPos) {
+  function update(dt, elapsed, focusPos, camera = null) {
     const t = typeof elapsed === 'number' ? elapsed : sharedUniforms.uTime.value + (dt || 0);
     sharedUniforms.uTime.value = t;
 
+    const fp = sharedUniforms.uFocusPos.value;
     if (focusPos) {
-      sharedUniforms.uFocusPos.value.set(focusPos.x, focusPos.y, focusPos.z);
-      skyDome.position.set(focusPos.x, focusPos.y, focusPos.z);
+      fp.set(focusPos.x, focusPos.y, focusPos.z);
+      skyDome.position.set(fp.x, fp.y, fp.z);
+    }
+
+    if (camera && camera.position) {
+      if (camera.updateMatrixWorld) camera.updateMatrixWorld();
+      sharedUniforms.uCameraPos.value.copy(camera.position);
+
+      const dx = camera.position.x - fp.x;
+      const dz = camera.position.z - fp.z;
+      const horizDist = Math.hypot(dx, dz);
+      const camHeight = Math.max(0, camera.position.y - fp.y);
+      const rainMetric = Math.max(horizDist, camHeight * 1.1);
+      sharedUniforms.uRainAlpha.value = rainAlphaFromMetric(rainMetric);
+
+      // Wrap rain volume along the camera's forward look ray, clamped near midpoint(cam, focus)
+      rainMid.addVectors(camera.position, fp).multiplyScalar(0.5);
+      camera.getWorldDirection(camForward);
+      if (camForward.lengthSq() > 1e-6) {
+        camForward.normalize();
+        const rayDist = clamp(camera.position.distanceTo(fp) * 0.55, 6.0, 28.0);
+        rainRayPt.copy(camera.position).addScaledVector(camForward, rayDist);
+        rainOffset.subVectors(rainRayPt, rainMid);
+        if (rainOffset.lengthSq() > 100.0) {
+          rainOffset.setLength(10.0);
+        }
+        sharedUniforms.uRainCenter.value.copy(rainMid).add(rainOffset);
+      } else {
+        sharedUniforms.uRainCenter.value.copy(rainMid);
+      }
+    } else {
+      sharedUniforms.uRainAlpha.value = rainAlphaFromMetric(lastCamDist);
+      sharedUniforms.uRainCenter.value.set(fp.x, fp.y + 6.0, fp.z);
     }
 
     for (const b of beacons) {

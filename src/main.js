@@ -21,10 +21,10 @@ import { createTitleScreen16Bit } from './ui/titleScreen16Bit.js';
 import { createPixelMap } from './ui/pixelMap.js';
 
 const CAMERA_MODES = [
-  { name: 'HD-2D Clásica', dist: 16.5, height: 11.5, fov: 38 },
-  { name: 'Rúa de Presto', dist: 11.5, height: 6.2, fov: 44 },
-  { name: 'Vista Alta', dist: 28.0, height: 24.0, fov: 36 },
-  { name: 'Panorámica Vila', dist: 62.0, height: 56.0, fov: 38 },
+  { name: 'HD-2D Clásica', dist: 20.0, pitchDeg: 35, fov: 38 },
+  { name: 'Rúa de Presto', dist: 13.0, pitchDeg: 24, fov: 46 },
+  { name: 'Vista Alta', dist: 36.0, pitchDeg: 46, fov: 36 },
+  { name: 'Panorámica Vila', dist: 76.0, pitchDeg: 58, fov: 40 },
 ];
 
 const ENTERABLE_IDS = [
@@ -44,9 +44,13 @@ async function init() {
   const scene = new THREE.Scene();
 
   let camModeIdx = 0;
-  let zoomMultiplier = 1.0; // 0.65 (close) to 5.4 (wide aerial zoom-out)
+  let camYawRad = 0; // Orbit angle around Brais (ArrowLeft / ArrowRight / right-drag)
+  let camPitchDeg = CAMERA_MODES[0].pitchDeg; // Tilt elevation (ArrowUp / ArrowDown / right-drag)
+  let camDist = CAMERA_MODES[0].dist; // Distance from Brais (wheel / + / -)
+  let camFov = CAMERA_MODES[0].fov; // Lens FOV (Z / X / slider)
+
   const camera = new THREE.PerspectiveCamera(
-    CAMERA_MODES[0].fov,
+    camFov,
     16 / 9,
     0.4,
     1200
@@ -71,7 +75,28 @@ async function init() {
   let interactionCooldown = 0;
 
   function adjustZoom(deltaSteps) {
-    zoomMultiplier = THREE.MathUtils.clamp(zoomMultiplier * Math.pow(1.22, deltaSteps), 0.65, 5.4);
+    camDist = THREE.MathUtils.clamp(camDist * Math.pow(1.18, deltaSteps), 7.5, 105);
+  }
+
+  function applyCameraPreset(idx) {
+    camModeIdx = ((idx % CAMERA_MODES.length) + CAMERA_MODES.length) % CAMERA_MODES.length;
+    const mode = CAMERA_MODES[camModeIdx];
+    camDist = mode.dist;
+    camPitchDeg = mode.pitchDeg;
+    camFov = mode.fov;
+    camera.fov = camFov;
+    camera.updateProjectionMatrix();
+    hud?.updateCameraReadout?.({
+      yawDeg: THREE.MathUtils.radToDeg(camYawRad),
+      pitchDeg: camPitchDeg,
+      fovDeg: camFov,
+    });
+    hud?.showToast?.(`Cámara: ${mode.name}`);
+  }
+
+  function resetCamera() {
+    camYawRad = 0;
+    applyCameraPreset(0);
   }
 
   function toggleFullscreen() {
@@ -160,13 +185,25 @@ async function init() {
       return muted;
     },
     onToggleCamera: () => {
-      camModeIdx = (camModeIdx + 1) % CAMERA_MODES.length;
-      zoomMultiplier = 1.0;
-      const mode = CAMERA_MODES[camModeIdx];
-      camera.fov = mode.fov;
-      camera.updateProjectionMatrix();
       audio.playSelect();
-      hud.showToast(`Cámara: ${mode.name}`);
+      applyCameraPreset(camModeIdx + 1);
+    },
+    onCameraOrbit: (degDelta) => {
+      camYawRad += THREE.MathUtils.degToRad(degDelta);
+      hud.updateCameraReadout({ yawDeg: THREE.MathUtils.radToDeg(camYawRad) });
+    },
+    onCameraTilt: (degDelta) => {
+      camPitchDeg = THREE.MathUtils.clamp(camPitchDeg + degDelta, 14, 80);
+      hud.updateCameraReadout({ pitchDeg: camPitchDeg });
+    },
+    onCameraFov: (deg) => {
+      camFov = THREE.MathUtils.clamp(deg, 24, 78);
+      camera.fov = camFov;
+      camera.updateProjectionMatrix();
+    },
+    onCameraReset: () => {
+      audio.playSelect();
+      resetCamera();
     },
     onToggleMap: () => {
       if (pixelMap && started && !battleSystem.isActive()) {
@@ -678,14 +715,30 @@ async function init() {
       return;
     }
 
-    if (e.code === 'KeyC' && !hud.isDialogueOpen() && !hud.isInventoryOpen()) {
-      camModeIdx = (camModeIdx + 1) % CAMERA_MODES.length;
-      zoomMultiplier = 1.0;
-      const mode = CAMERA_MODES[camModeIdx];
-      camera.fov = mode.fov;
+    if (e.code === 'KeyZ') {
+      camFov = THREE.MathUtils.clamp(camFov - 3, 24, 78);
+      camera.fov = camFov;
       camera.updateProjectionMatrix();
+      hud.updateCameraReadout({ fovDeg: camFov });
+      return;
+    }
+    if (e.code === 'KeyX') {
+      camFov = THREE.MathUtils.clamp(camFov + 3, 24, 78);
+      camera.fov = camFov;
+      camera.updateProjectionMatrix();
+      hud.updateCameraReadout({ fovDeg: camFov });
+      return;
+    }
+
+    if (e.code === 'KeyR' && !hud.isDialogueOpen() && !hud.isInventoryOpen()) {
       audio.playSelect();
-      hud.showToast(`Cámara: ${mode.name}`);
+      resetCamera();
+      return;
+    }
+
+    if (e.code === 'KeyC' && !hud.isDialogueOpen() && !hud.isInventoryOpen()) {
+      audio.playSelect();
+      applyCameraPreset(camModeIdx + 1);
       return;
     }
 
@@ -712,7 +765,12 @@ async function init() {
     ) {
       if (e.code.startsWith('Arrow')) e.preventDefault();
       keys.add(e.code);
-      if (e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') {
+      if (
+        e.code === 'KeyW' ||
+        e.code === 'KeyA' ||
+        e.code === 'KeyS' ||
+        e.code === 'KeyD'
+      ) {
         clickTarget = null;
         pendingInteractAfterMove = null;
         targetRing.visible = false;
@@ -722,6 +780,37 @@ async function init() {
 
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   window.addEventListener('blur', () => keys.clear());
+
+  // Right-click / Middle-click drag to orbit & tilt camera freely around Brais
+  let isOrbitDragging = false;
+  let lastDragX = 0;
+  let lastDragY = 0;
+
+  renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (e.button === 2 || e.button === 1) {
+      isOrbitDragging = true;
+      lastDragX = e.clientX;
+      lastDragY = e.clientY;
+      e.preventDefault();
+    }
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!isOrbitDragging) return;
+    const dx = e.clientX - lastDragX;
+    const dy = e.clientY - lastDragY;
+    lastDragX = e.clientX;
+    lastDragY = e.clientY;
+    camYawRad -= dx * 0.0085;
+    camPitchDeg = THREE.MathUtils.clamp(camPitchDeg + dy * 0.28, 14, 80);
+    hud.updateCameraReadout({
+      yawDeg: THREE.MathUtils.radToDeg(camYawRad),
+      pitchDeg: camPitchDeg,
+    });
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (e.button === 2 || e.button === 1) isOrbitDragging = false;
+  });
 
   // Point-and-Click movement & direct interaction
   const raycaster = new THREE.Raycaster();
@@ -810,11 +899,11 @@ async function init() {
   // Smooth HD-2D camera setup
   const camTargetSmooth = playerPos.clone();
   const tempDesiredCam = new THREE.Vector3();
-  const initialCam = CAMERA_MODES[0];
+  const initPitchRad = THREE.MathUtils.degToRad(camPitchDeg);
   camera.position.set(
-    playerPos.x,
-    playerPos.y + initialCam.height,
-    playerPos.z + initialCam.dist
+    playerPos.x + Math.sin(camYawRad) * camDist * Math.cos(initPitchRad),
+    playerPos.y + camDist * Math.sin(initPitchRad),
+    playerPos.z + Math.cos(camYawRad) * camDist * Math.cos(initPitchRad)
   );
   camera.lookAt(playerPos.x, playerPos.y + 1.2, playerPos.z);
 
@@ -846,16 +935,35 @@ async function init() {
 
     let moveX = 0;
     let moveZ = 0;
+    let screenInputX = 0;
+    let screenInputZ = 0;
 
+    // Arrow keys smoothly rotate (←/→) and tilt (↑/↓) the camera around Brais!
     if (canControl) {
-      moveX =
-        (keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0) -
-        (keys.has('ArrowLeft') || keys.has('KeyA') ? 1 : 0);
-      moveZ =
-        (keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0) -
-        (keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0);
+      const orbitInput =
+        (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
+      const tiltInput =
+        (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
+      if (orbitInput !== 0) {
+        camYawRad += orbitInput * 1.65 * dt;
+        hud.updateCameraReadout({ yawDeg: THREE.MathUtils.radToDeg(camYawRad) });
+      }
+      if (tiltInput !== 0) {
+        camPitchDeg = THREE.MathUtils.clamp(camPitchDeg + tiltInput * 42 * dt, 14, 80);
+        hud.updateCameraReadout({ pitchDeg: camPitchDeg });
+      }
 
-      if (moveX === 0 && moveZ === 0 && clickTarget) {
+      // WASD moves Brais relative to the current rotated camera angle!
+      screenInputX = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+      screenInputZ = (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0);
+
+      if (screenInputX !== 0 || screenInputZ !== 0) {
+        const sinY = Math.sin(camYawRad);
+        const cosY = Math.cos(camYawRad);
+        // Camera right = (cosY, -sinY), camera back (screen down / S) = (sinY, cosY)
+        moveX = screenInputX * cosY + screenInputZ * sinY;
+        moveZ = -screenInputX * sinY + screenInputZ * cosY;
+      } else if (clickTarget) {
         const dx = clickTarget.x - playerPos.x;
         const dz = clickTarget.z - playerPos.z;
         const dist = Math.hypot(dx, dz);
@@ -904,10 +1012,15 @@ async function init() {
         targetRing.visible = false;
       }
 
-      if (Math.abs(moveX) > Math.abs(moveZ)) {
-        playerDir = moveX > 0 ? 'right' : 'left';
+      // Compute hero's sprite facing in camera-screen space so animations always match screen movement
+      const sinY = Math.sin(camYawRad);
+      const cosY = Math.cos(camYawRad);
+      const localRight = moveX * cosY - moveZ * sinY;
+      const localBack = moveX * sinY + moveZ * cosY;
+      if (Math.abs(localRight) > Math.abs(localBack)) {
+        playerDir = localRight > 0 ? 'right' : 'left';
       } else {
-        playerDir = moveZ > 0 ? 'down' : 'up';
+        playerDir = localBack > 0 ? 'down' : 'up';
       }
 
       if (moved) {
@@ -975,8 +1088,8 @@ async function init() {
         }
       }
     } else {
-      // Update world rain, water ripples, beacons, sprite-stacked props & frustum culling
-      world.update(dt, elapsed, playerPos);
+      // Update world rain (camera-adaptive), water ripples, beacons, sprite-stacked props & frustum culling
+      world.update(dt, elapsed, playerPos, camera);
       traffic.update(dt, elapsed, playerPos, camera);
       if (stackedProps) stackedProps.update(dt, elapsed, camera, playerPos);
       if (++cullFrame % 2 === 0) {
@@ -1102,23 +1215,23 @@ async function init() {
 
     hud.setPrompt(canControl ? promptText : '', activePromptAction);
 
-    // Smooth HD-2D Follow Camera with wide zoom-out & dynamic fog adjustment
-    const cm = activeInterior
-      ? { dist: 9.2, height: 6.8 }
-      : {
-          dist: THREE.MathUtils.clamp(CAMERA_MODES[camModeIdx].dist * zoomMultiplier, 7.5, 95),
-          height: THREE.MathUtils.clamp(CAMERA_MODES[camModeIdx].height * zoomMultiplier, 4.5, 88),
-        };
+    // Smooth HD-2D Orbital Follow Camera (Yaw, Pitch/Tilt, Zoom & dynamic fog/rain)
+    const effDist = activeInterior ? 11.4 : THREE.MathUtils.clamp(camDist, 7.5, 105);
+    const effPitchRad = THREE.MathUtils.degToRad(
+      activeInterior ? THREE.MathUtils.clamp(camPitchDeg, 26, 60) : camPitchDeg
+    );
+    const effYaw = activeInterior ? camYawRad * 0.35 : camYawRad;
     if (!activeInterior && world?.setCameraDistance) {
-      world.setCameraDistance(cm.dist);
+      world.setCameraDistance(effDist);
     }
     camTargetSmooth.lerp(playerPos, 1 - Math.exp(-8 * dt));
+    const horizDist = effDist * Math.cos(effPitchRad);
     tempDesiredCam.set(
-      camTargetSmooth.x,
-      camTargetSmooth.y + cm.height,
-      camTargetSmooth.z + cm.dist
+      camTargetSmooth.x + Math.sin(effYaw) * horizDist,
+      camTargetSmooth.y + effDist * Math.sin(effPitchRad),
+      camTargetSmooth.z + Math.cos(effYaw) * horizDist
     );
-    camera.position.lerp(tempDesiredCam, 1 - Math.exp(-6.5 * dt));
+    camera.position.lerp(tempDesiredCam, 1 - Math.exp(-7.5 * dt));
     camera.lookAt(camTargetSmooth.x, camTargetSmooth.y + 1.15, camTargetSmooth.z);
 
     if (pixelMap?.isOpen()) {

@@ -116,6 +116,39 @@ body {
   }
 }
 
+.rpg-cam-drawer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 2px solid var(--rpg-stone);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+}
+.rpg-cam-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--rpg-muted);
+}
+.rpg-cam-btns {
+  display: flex;
+  gap: 4px;
+}
+.rpg-cam-slider {
+  width: 96px;
+  accent-color: var(--rpg-gold);
+  cursor: pointer;
+}
+.rpg-cam-hint {
+  font-size: 9px;
+  color: var(--rpg-muted);
+  opacity: 0.9;
+  line-height: 1.25;
+}
+
 /* Crisp pixel art rendering everywhere portraits/sprites/icons live */
 .pixel-art,
 .rpg-portrait-frame img,
