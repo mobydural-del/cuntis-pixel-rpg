@@ -1,4 +1,15 @@
 import * as THREE from 'three';
+import {
+  createSharpEnvironmentMap,
+  createGroundTextureLibrary,
+  createReflectionUniforms,
+  updateNearestReflectionLights,
+  attachCrispWetReflectionShader,
+  attachTerrainMicroDetailShader,
+  createWaterMaterials,
+  buildRiverEnhancements,
+  createFootstepRippleSystem,
+} from './groundAndWater.js';
 
 const BOUNDS_LIMIT = 465;
 const CHUNK_SIZE = 100;
@@ -40,17 +51,17 @@ const OPENING_CAPS = {
 };
 
 const ROAD_STYLES = {
-  trunk: { width: 7.4, surface: 'asphalt', yOff: 0.09 },
-  tertiary: { width: 6.0, surface: 'asphalt', yOff: 0.09 },
-  residential: { width: 4.5, surface: 'asphalt', yOff: 0.08 },
-  unclassified: { width: 4.2, surface: 'asphalt', yOff: 0.08 },
-  living_street: { width: 4.0, surface: 'cobble', yOff: 0.11 },
-  pedestrian: { width: 4.2, surface: 'cobble', yOff: 0.12 },
-  service: { width: 3.1, surface: 'asphalt', yOff: 0.075 },
-  track: { width: 2.8, surface: 'asphalt', yOff: 0.07 },
-  footway: { width: 2.2, surface: 'cobble', yOff: 0.10 },
-  path: { width: 2.0, surface: 'cobble', yOff: 0.09 },
-  cycleway: { width: 2.4, surface: 'cobble', yOff: 0.10 },
+  trunk: { width: 7.4, surface: 'wetAsphalt', yOff: 0.095 },
+  tertiary: { width: 6.0, surface: 'wetAsphalt', yOff: 0.095 },
+  residential: { width: 4.5, surface: 'wetVillageAsphalt', yOff: 0.085 },
+  unclassified: { width: 4.2, surface: 'wetVillageAsphalt', yOff: 0.085 },
+  living_street: { width: 4.1, surface: 'graniteFlagstone', yOff: 0.115 },
+  pedestrian: { width: 4.4, surface: 'graniteFlagstone', yOff: 0.12 },
+  service: { width: 3.1, surface: 'wetVillageAsphalt', yOff: 0.08 },
+  track: { width: 2.8, surface: 'earthPath', yOff: 0.075 },
+  footway: { width: 2.3, surface: 'wetCobble', yOff: 0.105 },
+  path: { width: 2.1, surface: 'earthPath', yOff: 0.09 },
+  cycleway: { width: 2.4, surface: 'wetCobble', yOff: 0.105 },
 };
 
 // Deterministic PRNG for rock-steady pixel textures and scatter
@@ -717,53 +728,6 @@ function createProceduralTextureLibrary() {
     };
   }, 2.9);
 
-  const puddleMask = (x, y, s) => {
-    const nx = x / s;
-    const ny = y / s;
-    const wave =
-      Math.sin(nx * Math.PI * 2 * 1.0 + 0.5) * Math.cos(ny * Math.PI * 2 * 1.0 - 0.2) +
-      0.55 * Math.sin((nx + ny) * Math.PI * 2 * 2.0 + 1.1) +
-      0.35 * Math.cos((nx * 2.0 - ny) * Math.PI * 2 * 1.0);
-    return wave > 0.62;
-  };
-
-  const wetAsphalt = buildPBRSet(606, (x, y, s, rng) => {
-    const puddle = puddleMask(x, y, s);
-    const n = (rng() - 0.5) * 14;
-    if (puddle) {
-      return { r: 26 + n * 0.25, g: 32 + n * 0.25, b: 42 + n * 0.25, rough: 0.05, h: 0.30 };
-    }
-    const base = 42 + (Math.sin(x * 0.098) * 3) + n;
-    return { r: base, g: base + 2, b: base + 6, rough: 0.46 + (rng() - 0.5) * 0.14, h: 0.54 + n * 0.008 };
-  }, 1.9);
-
-  const wetCobble = buildPBRSet(707, (x, y, s, rng) => {
-    const puddle = puddleMask(x + 24, y + 14, s);
-    const row = Math.floor(y / 16);
-    const shift = (row % 2) * 8;
-    const lx = (x + shift) % 16;
-    const ly = y % 16;
-    const edgeDist = Math.min(lx, 15 - lx, ly, 15 - ly);
-    const mortar = edgeDist === 0;
-    const cHash = hash2i(Math.floor((x + shift) / 16), row, 707);
-    const tone = ((cHash & 15) / 15 - 0.5) * 28;
-    const n = (rng() - 0.5) * 10;
-    if (mortar) {
-      return { r: 26, g: 30, b: 36, rough: 0.12, h: 0.10 };
-    }
-    if (puddle) {
-      return { r: 50 + tone * 0.5, g: 56 + tone * 0.5, b: 68 + tone * 0.5, rough: 0.05, h: 0.52 };
-    }
-    const dome = Math.min(1, edgeDist / 4) * 12;
-    return {
-      r: 76 + tone + dome + n,
-      g: 79 + tone + dome + n,
-      b: 85 + tone + dome + n,
-      rough: 0.30 + (rng() - 0.5) * 0.12,
-      h: 0.48 + dome * 0.036 + n * 0.004,
-    };
-  }, 3.5);
-
   return {
     granite,
     graniteMasonry,
@@ -778,8 +742,6 @@ function createProceduralTextureLibrary() {
     roofTileMossy,
     roofSlate,
     roofZinc,
-    wetAsphalt,
-    wetCobble,
   };
 }
 
@@ -1354,62 +1316,6 @@ function createVerticalFadeTexture(hexColor = '#ffd166') {
   return tex;
 }
 
-function attachRainRippleShader(material, sharedUniforms, isWater = false) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = sharedUniforms.uTime;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-         varying vec3 vRainWorldPos;`
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-         vRainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-         uniform float uTime;
-         varying vec3 vRainWorldPos;
-         float rainHash(vec2 p) {
-           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-         }
-         float rainRipples(vec2 uv, float t) {
-           vec2 cell = floor(uv);
-           vec2 f = fract(uv) - 0.5;
-           float h = rainHash(cell);
-           float phase = fract(t * 1.15 + h);
-           float radius = phase * 0.44;
-           float ring = 1.0 - smoothstep(0.0, 0.085, abs(length(f) - radius));
-           return ring * (1.0 - phase) * step(0.35, h);
-         }`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-         vec2 qPos = floor(vRainWorldPos.xz * 4.0) / 4.0;
-         float rip = rainRipples(qPos * 0.42, uTime) + rainRipples(qPos * 0.65 + vec2(3.7, 1.9), uTime * 1.07);
-         roughnessFactor = clamp(roughnessFactor - rip * 0.25, 0.04, 1.0);`
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-         ${
-           isWater
-             ? `float flow = sin(vRainWorldPos.x * 0.35 + uTime * 1.3) * cos(vRainWorldPos.z * 0.28 - uTime * 1.7);
-                float caustic = smoothstep(0.45, 0.95, flow * 0.5 + 0.5);
-                totalEmissiveRadiance += vec3(0.05, 0.16, 0.24) * caustic + vec3(0.18, 0.28, 0.38) * rip;`
-             : `totalEmissiveRadiance += vec3(0.09, 0.13, 0.18) * rip;`
-         }`
-      );
-  };
-  material.customProgramCacheKey = () => (isWater ? 'cuntis-water-ripple-v1' : 'cuntis-road-ripple-v1');
-}
-
 // ---------- Ribbon helper for OSM roads and Río Gallo ----------
 
 function addPolylineRibbon(bucket, pts, width, getY, yOff, vScale, color, maxSegLen = 10, bridgeBucket = null) {
@@ -1600,9 +1506,11 @@ export function buildCuntisHD2DWorld(
   worldGroup.name = 'CuntisHD2DWorld';
   scene.add(worldGroup);
 
-  // Moody Galician dusk atmosphere (dynamically clears with zoom via setCameraDistance)
+  // Moody Galician dusk atmosphere + crisp lightweight pixel environment reflections
   scene.background = new THREE.Color(0x1a2434);
   scene.fog = new THREE.FogExp2(0x1e2838, 0.0052);
+  const envMap = createSharpEnvironmentMap();
+  scene.environment = envMap;
 
   const sharedUniforms = {
     uTime: { value: 0 },
@@ -1611,6 +1519,7 @@ export function buildCuntisHD2DWorld(
     uRainCenter: { value: new THREE.Vector3(0, 16, 0) },
     uCameraPos: { value: new THREE.Vector3(0, 22, 20) },
   };
+  const reflectionUniforms = createReflectionUniforms();
 
   // ---------- 1. Elevation interpolation (row 0 = maxZ, row N-1 = minZ, col 0 = minX) ----------
   const { gridN, minX, maxX, minZ, maxZ, heights } = elevationData;
@@ -1668,9 +1577,12 @@ export function buildCuntisHD2DWorld(
 
       const mat = new THREE.MeshStandardMaterial({
         color: 0x6c7d8c,
-        roughness: 0.55,
-        metalness: 0.08,
+        roughness: 0.56,
+        metalness: 0.10,
+        envMap,
+        envMapIntensity: 0.65,
       });
+      attachTerrainMicroDetailShader(mat, sharedUniforms, reflectionUniforms);
 
       const url = `./textures/pnoa_tiles/tile_${r}_${c}.jpg`;
       texLoader.load(url, (tex) => {
@@ -1697,6 +1609,8 @@ export function buildCuntisHD2DWorld(
 
   // ---------- 3. Procedural Crisp Pixel PBR Material Library ----------
   const pbr = createProceduralTextureLibrary();
+  const groundPbr = createGroundTextureLibrary();
+  const waterMats = createWaterMaterials(sharedUniforms, reflectionUniforms, envMap);
 
   const materials = {
     granite: new THREE.MeshStandardMaterial({
@@ -1791,53 +1705,115 @@ export function buildCuntisHD2DWorld(
       normalScale: new THREE.Vector2(0.85, 0.85),
     }),
     wetAsphalt: new THREE.MeshStandardMaterial({
-      ...pbr.wetAsphalt,
+      ...groundPbr.wetAsphalt,
+      vertexColors: true,
+      roughness: 1.0,
+      metalness: 0.24,
+      envMap,
+      envMapIntensity: 2.15,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+    wetVillageAsphalt: new THREE.MeshStandardMaterial({
+      ...groundPbr.wetVillageAsphalt,
+      vertexColors: true,
+      roughness: 1.0,
+      metalness: 0.20,
+      envMap,
+      envMapIntensity: 1.95,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+    graniteFlagstone: new THREE.MeshStandardMaterial({
+      ...groundPbr.graniteFlagstone,
+      vertexColors: true,
+      roughness: 1.0,
+      metalness: 0.24,
+      envMap,
+      envMapIntensity: 2.4,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+    wetCobble: new THREE.MeshStandardMaterial({
+      ...groundPbr.wetCobble,
       vertexColors: true,
       roughness: 1.0,
       metalness: 0.22,
+      envMap,
+      envMapIntensity: 2.2,
+      normalScale: new THREE.Vector2(1.12, 1.12),
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+    earthPath: new THREE.MeshStandardMaterial({
+      ...groundPbr.earthPath,
+      vertexColors: true,
+      roughness: 1.0,
+      metalness: 0.10,
+      envMap,
+      envMapIntensity: 1.45,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+    atlanticGrass: new THREE.MeshStandardMaterial({
+      ...groundPbr.atlanticGrass,
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.04,
+      envMap,
+      envMapIntensity: 0.45,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+    graniteGravel: new THREE.MeshStandardMaterial({
+      ...groundPbr.graniteGravel,
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.08,
+      envMap,
+      envMapIntensity: 1.1,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+    farmlandSoil: new THREE.MeshStandardMaterial({
+      ...groundPbr.farmlandSoil,
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.04,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+    sportsCourt: new THREE.MeshStandardMaterial({
+      ...groundPbr.sportsCourt,
+      vertexColors: true,
+      roughness: 0.86,
+      metalness: 0.14,
+      envMap,
+      envMapIntensity: 1.65,
       normalScale: new THREE.Vector2(0.7, 0.7),
       polygonOffset: true,
       polygonOffsetFactor: -1,
     }),
-    wetCobble: new THREE.MeshStandardMaterial({
-      ...pbr.wetCobble,
+    riverbankStone: new THREE.MeshStandardMaterial({
+      ...groundPbr.riverbankStone,
       vertexColors: true,
-      roughness: 1.0,
-      metalness: 0.18,
-      normalScale: new THREE.Vector2(1.05, 1.05),
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    }),
-    river: new THREE.MeshStandardMaterial({
-      color: 0x16384a,
-      emissive: 0x0b2533,
-      emissiveIntensity: 0.78,
-      roughness: 0.08,
-      metalness: 0.48,
-      vertexColors: true,
+      roughness: 0.86,
+      metalness: 0.14,
+      envMap,
+      envMapIntensity: 1.4,
+      normalScale: new THREE.Vector2(1.15, 1.15),
       polygonOffset: true,
       polygonOffsetFactor: -1,
     }),
-    pool: new THREE.MeshStandardMaterial({
-      color: 0x1e6f8c,
-      emissive: 0x105470,
-      emissiveIntensity: 0.9,
-      roughness: 0.06,
-      metalness: 0.35,
-      vertexColors: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    }),
-    areaTint: new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.88,
-      metalness: 0.02,
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    }),
+    river: waterMats.riverMat,
+    pool: waterMats.poolMat,
     areaResidential: new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.9,
@@ -1850,17 +1826,97 @@ export function buildCuntisHD2DWorld(
     }),
   };
 
-  attachRainRippleShader(materials.wetAsphalt, sharedUniforms, false);
-  attachRainRippleShader(materials.wetCobble, sharedUniforms, false);
-  attachRainRippleShader(materials.river, sharedUniforms, true);
-  attachRainRippleShader(materials.pool, sharedUniforms, true);
+  attachCrispWetReflectionShader(materials.wetAsphalt, sharedUniforms, reflectionUniforms, {
+    id: 'asphalt',
+    wetness: 1.0,
+    puddleThreshold: 0.24,
+    reflectionBoost: 1.65,
+    rippleStrength: 0.95,
+    pixelSnap: 6.0,
+  });
+  attachCrispWetReflectionShader(materials.wetVillageAsphalt, sharedUniforms, reflectionUniforms, {
+    id: 'vasphalt',
+    wetness: 0.95,
+    puddleThreshold: 0.22,
+    reflectionBoost: 1.50,
+    rippleStrength: 0.90,
+    pixelSnap: 6.0,
+  });
+  attachCrispWetReflectionShader(materials.graniteFlagstone, sharedUniforms, reflectionUniforms, {
+    id: 'flagstone',
+    wetness: 1.08,
+    puddleThreshold: 0.25,
+    reflectionBoost: 1.85,
+    rippleStrength: 1.0,
+    pixelSnap: 7.0,
+  });
+  attachCrispWetReflectionShader(materials.wetCobble, sharedUniforms, reflectionUniforms, {
+    id: 'cobble',
+    wetness: 1.0,
+    puddleThreshold: 0.23,
+    reflectionBoost: 1.65,
+    rippleStrength: 0.95,
+    pixelSnap: 6.5,
+  });
+  attachCrispWetReflectionShader(materials.earthPath, sharedUniforms, reflectionUniforms, {
+    id: 'earth',
+    wetness: 0.85,
+    puddleThreshold: 0.19,
+    reflectionBoost: 1.25,
+    rippleStrength: 0.85,
+    pixelSnap: 5.5,
+  });
+  attachCrispWetReflectionShader(materials.graniteGravel, sharedUniforms, reflectionUniforms, {
+    id: 'gravel',
+    wetness: 0.55,
+    puddleThreshold: 0.15,
+    reflectionBoost: 0.95,
+    rippleStrength: 0.65,
+    pixelSnap: 6.0,
+  });
+  attachCrispWetReflectionShader(materials.sportsCourt, sharedUniforms, reflectionUniforms, {
+    id: 'court',
+    wetness: 0.85,
+    puddleThreshold: 0.22,
+    reflectionBoost: 1.35,
+    rippleStrength: 0.80,
+    pixelSnap: 6.0,
+  });
+  attachCrispWetReflectionShader(materials.riverbankStone, sharedUniforms, reflectionUniforms, {
+    id: 'riverbank',
+    wetness: 0.92,
+    puddleThreshold: 0.21,
+    reflectionBoost: 1.35,
+    rippleStrength: 0.82,
+    pixelSnap: 6.0,
+  });
 
-  // ---------- 4. Wet OSM Roads, Bridges & Río Gallo ----------
-  const asphaltBucket = createBucket();
-  const cobbleBucket = createBucket();
+  // ---------- 4. Diverse Wet Ground Surfaces, OSM Roads, Bridges & Enhanced Río Gallo ----------
+  const surfaceBuckets = {
+    wetAsphalt: createBucket(),
+    wetVillageAsphalt: createBucket(),
+    graniteFlagstone: createBucket(),
+    wetCobble: createBucket(),
+    earthPath: createBucket(),
+  };
   const bridgeParapetBucket = createBucket();
-  const roadSegments = []; // For keeping trees/lamps out of roads
+  const roadSegments = []; // For keeping trees/lamps out of roads & allowing bridge/road river crossings
   const roadGrid = new Map(); // Spatial hash for fast street-facing door/shopfront checks
+
+  const SURFACE_VSCALE = {
+    wetAsphalt: 7.5,
+    wetVillageAsphalt: 6.8,
+    graniteFlagstone: 4.8,
+    wetCobble: 4.2,
+    earthPath: 5.2,
+  };
+  const SURFACE_TINT = {
+    wetAsphalt: [0.88, 0.91, 0.96],
+    wetVillageAsphalt: [0.90, 0.92, 0.96],
+    graniteFlagstone: [0.96, 0.97, 1.0],
+    wetCobble: [0.93, 0.95, 0.98],
+    earthPath: [0.95, 0.92, 0.88],
+  };
 
   const roads = osmData?.roads || [];
   for (const road of roads) {
@@ -1869,20 +1925,32 @@ export function buildCuntisHD2DWorld(
 
     const style = ROAD_STYLES[road.type] || ROAD_STYLES.residential;
     const isBridge = road.bridge === 'yes';
-    const nearPlaza = pts.some(([x, z]) => Math.hypot(x, z + 2) < 58);
-    const useCobble =
-      style.surface === 'cobble' ||
-      (nearPlaza && road.type !== 'trunk' && road.type !== 'tertiary');
+    const nearPlazaCore = pts.some(([x, z]) => Math.hypot(x - 4, z + 2) < 34);
+    const nearOldTown = pts.some(([x, z]) => Math.hypot(x - 4, z + 2) < 68);
+
+    let surfaceKey = style.surface;
+    if (road.type !== 'trunk' && road.type !== 'tertiary') {
+      if (nearPlazaCore && surfaceKey !== 'earthPath') {
+        surfaceKey = 'graniteFlagstone';
+      } else if (nearOldTown && surfaceKey === 'wetVillageAsphalt') {
+        surfaceKey = 'wetCobble';
+      }
+    }
+    if (isBridge && (road.type === 'footway' || road.type === 'path' || road.type === 'pedestrian')) {
+      surfaceKey = 'graniteFlagstone';
+    }
+
     const yOff = isBridge ? 0.28 : style.yOff;
-    const bucket = useCobble ? cobbleBucket : asphaltBucket;
-    const color = useCobble ? [0.92, 0.94, 0.98] : [0.85, 0.88, 0.94];
+    const bucket = surfaceBuckets[surfaceKey] || surfaceBuckets.wetVillageAsphalt;
+    const color = SURFACE_TINT[surfaceKey] || [0.9, 0.92, 0.96];
+    const vScale = SURFACE_VSCALE[surfaceKey] || 6.0;
     addPolylineRibbon(
       bucket,
       pts,
       style.width,
       getGroundY,
       yOff,
-      useCobble ? 4.5 : 8.0,
+      vScale,
       color,
       9,
       isBridge ? bridgeParapetBucket : null
@@ -1892,7 +1960,7 @@ export function buildCuntisHD2DWorld(
       const a = pts[i];
       const b = pts[i + 1];
       if (Math.hypot(a[0], a[1]) < 520 || Math.hypot(b[0], b[1]) < 520) {
-        const seg = [a[0], a[1], b[0], b[1], style.width * 0.5 + 1.1];
+        const seg = [a[0], a[1], b[0], b[1], style.width * 0.5 + 1.25];
         roadSegments.push(seg);
         if (road.type !== 'track' && road.type !== 'path') {
           const minRx = Math.floor((Math.min(a[0], b[0]) - 20) / ROAD_CELL);
@@ -1915,20 +1983,64 @@ export function buildCuntisHD2DWorld(
     }
   }
 
+  // Monumental Cuntis granite flagstone paving pads for Praza da Constitución, Termas & Fonte
+  const plazaFlagstoneBucket = createBucket();
+  const makeRoundedPad = (cx, cz, rx, rz, sides = 14) => {
+    const pts = [];
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      pts.push([cx + Math.cos(a) * rx, cz + Math.sin(a) * rz]);
+    }
+    return pts;
+  };
+  addAreaPolygon(
+    plazaFlagstoneBucket,
+    makeRoundedPad(8, -2, 22, 18, 16),
+    getGroundY,
+    0.068,
+    5.0,
+    [0.97, 0.98, 1.0],
+    14,
+    2
+  );
+  addAreaPolygon(
+    plazaFlagstoneBucket,
+    makeRoundedPad(-116, -36, 15, 13, 14),
+    getGroundY,
+    0.068,
+    5.0,
+    [0.94, 0.98, 1.0],
+    14,
+    1
+  );
+  addAreaPolygon(
+    plazaFlagstoneBucket,
+    makeRoundedPad(-42.2, -130.5, 9.5, 9.5, 12),
+    getGroundY,
+    0.068,
+    4.6,
+    [0.96, 0.98, 1.0],
+    10,
+    1
+  );
+
   const roadsGroup = new THREE.Group();
   roadsGroup.name = 'WetRoadsAndRiver';
   worldGroup.add(roadsGroup);
 
-  const asphaltGeo = bucketToGeometry(asphaltBucket);
-  if (asphaltGeo) {
-    const m = new THREE.Mesh(asphaltGeo, materials.wetAsphalt);
+  for (const [surfaceKey, bucket] of Object.entries(surfaceBuckets)) {
+    const geo = bucketToGeometry(bucket);
+    if (!geo) continue;
+    const m = new THREE.Mesh(geo, materials[surfaceKey]);
     m.receiveShadow = true;
+    m.name = `GroundSurface_${surfaceKey}`;
     roadsGroup.add(m);
   }
-  const cobbleGeo = bucketToGeometry(cobbleBucket);
-  if (cobbleGeo) {
-    const m = new THREE.Mesh(cobbleGeo, materials.wetCobble);
+  const plazaPadGeo = bucketToGeometry(plazaFlagstoneBucket);
+  if (plazaPadGeo) {
+    const m = new THREE.Mesh(plazaPadGeo, materials.graniteFlagstone);
     m.receiveShadow = true;
+    m.name = 'PlazaGraniteFlagstones';
     roadsGroup.add(m);
   }
   const parapetGeo = bucketToGeometry(bridgeParapetBucket);
@@ -1939,68 +2051,66 @@ export function buildCuntisHD2DWorld(
     roadsGroup.add(m);
   }
 
-  // Río Gallo waterway ribbons + ALL 28 OSM landuse/water/park areas
-  const riverBucket = createBucket();
-  const poolBucket = createBucket();
-  const areasBucket = createBucket();
-  const residentialAreaBucket = createBucket();
-  const riverBankPoints = [];
-  const waterways = osmData?.waterways || [];
-  for (const w of waterways) {
-    const pts = w.pts;
-    if (!pts || pts.length < 2) continue;
-    addPolylineRibbon(
-      riverBucket,
-      pts,
-      w.type === 'stream' ? 4.2 : 8.2,
-      getGroundY,
-      0.06,
-      10,
-      [0.9, 0.96, 1.0],
-      8
-    );
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      if (Math.hypot(a[0], a[1]) < 490 || Math.hypot(b[0], b[1]) < 490) {
-        riverBankPoints.push([a[0], a[1], b[0], b[1]]);
-      }
-    }
-  }
+  // Enhanced Río Gallo (stone embankments, flowing shader, boulders, foam rings, mist & river collider)
+  const riverEnhancements = buildRiverEnhancements({
+    osmData,
+    getGroundY,
+    sharedUniforms,
+    reflectionUniforms,
+    envMap,
+    riverbankMat: materials.riverbankStone,
+    riverMat: materials.river,
+    bridgeSegments: roadSegments,
+  });
+  roadsGroup.add(riverEnhancements.group);
 
-  const AREA_COLORS = {
-    park: [0.32, 0.56, 0.30],
-    recreation_ground: [0.34, 0.58, 0.36],
-    grass: [0.36, 0.54, 0.28],
-    farmland: [0.58, 0.52, 0.30],
-    sports_centre: [0.46, 0.54, 0.62],
-    pitch: [0.24, 0.62, 0.34],
-    playground: [0.72, 0.56, 0.34],
-    cemetery: [0.56, 0.58, 0.62],
-    bandstand: [0.76, 0.72, 0.64],
-    residential: [0.72, 0.68, 0.62],
-  };
+  // Textured OSM Landuse / Park / Grass / Gravel / Farmland / Sports Court / Pool Areas
+  const poolBucket = createBucket();
+  const grassAreaBucket = createBucket();
+  const gravelAreaBucket = createBucket();
+  const farmlandAreaBucket = createBucket();
+  const courtAreaBucket = createBucket();
+  const residentialAreaBucket = createBucket();
+
   for (const area of osmData?.areas || []) {
     const pts = area.pts;
     if (!pts || pts.length < 3) continue;
     if (area.kind === 'water') {
-      addAreaPolygon(riverBucket, pts, getGroundY, 0.06, 10, [0.9, 0.96, 1.0], 20, 2);
+      // Handled with shoreline foam & depth reflections inside buildRiverEnhancements
+      continue;
     } else if (area.kind === 'swimming_pool') {
-      addAreaPolygon(poolBucket, pts, getGroundY, 0.08, 6, [0.85, 0.98, 1.0], 14, 1);
+      addAreaPolygon(poolBucket, pts, getGroundY, 0.085, 6, [0.90, 0.99, 1.0], 14, 1);
     } else if (area.kind === 'residential') {
-      addAreaPolygon(residentialAreaBucket, pts, getGroundY, 0.03, 24, AREA_COLORS.residential, 48, 2);
+      addAreaPolygon(residentialAreaBucket, pts, getGroundY, 0.03, 24, [0.72, 0.68, 0.62], 48, 2);
+    } else if (
+      area.kind === 'park' ||
+      area.kind === 'recreation_ground' ||
+      area.kind === 'grass' ||
+      area.kind === 'pitch'
+    ) {
+      const tint =
+        area.kind === 'pitch'
+          ? [0.88, 1.04, 0.88]
+          : area.kind === 'park'
+            ? [0.94, 1.0, 0.92]
+            : [0.92, 0.96, 0.88];
+      addAreaPolygon(grassAreaBucket, pts, getGroundY, 0.048, 5.5, tint, 28, 2);
+    } else if (area.kind === 'farmland') {
+      addAreaPolygon(farmlandAreaBucket, pts, getGroundY, 0.045, 7.0, [0.96, 0.94, 0.88], 32, 2);
+    } else if (area.kind === 'sports_centre') {
+      addAreaPolygon(courtAreaBucket, pts, getGroundY, 0.052, 6.5, [0.95, 0.97, 1.0], 24, 2);
     } else {
-      const col = AREA_COLORS[area.kind] || [0.42, 0.50, 0.44];
-      addAreaPolygon(areasBucket, pts, getGroundY, 0.045, 16, col, 34, 2);
+      // playground, bandstand, cemetery & open plazas -> crisp compacted Galician granite gravel (xabre)
+      const tint =
+        area.kind === 'playground'
+          ? [1.0, 0.94, 0.84]
+          : area.kind === 'cemetery'
+            ? [0.88, 0.90, 0.94]
+            : [0.96, 0.95, 0.92];
+      addAreaPolygon(gravelAreaBucket, pts, getGroundY, 0.05, 4.8, tint, 26, 2);
     }
   }
 
-  const riverGeo = bucketToGeometry(riverBucket);
-  if (riverGeo) {
-    const riverMesh = new THREE.Mesh(riverGeo, materials.river);
-    riverMesh.receiveShadow = true;
-    roadsGroup.add(riverMesh);
-  }
   const poolGeo = bucketToGeometry(poolBucket);
   if (poolGeo) {
     const poolMesh = new THREE.Mesh(poolGeo, materials.pool);
@@ -2008,12 +2118,33 @@ export function buildCuntisHD2DWorld(
     poolMesh.name = 'OSMSwimmingPools';
     roadsGroup.add(poolMesh);
   }
-  const areasGeo = bucketToGeometry(areasBucket);
-  if (areasGeo) {
-    const areasMesh = new THREE.Mesh(areasGeo, materials.areaTint);
-    areasMesh.receiveShadow = true;
-    areasMesh.name = 'OSMAreasOverlay';
-    roadsGroup.add(areasMesh);
+  const grassAreaGeo = bucketToGeometry(grassAreaBucket);
+  if (grassAreaGeo) {
+    const m = new THREE.Mesh(grassAreaGeo, materials.atlanticGrass);
+    m.receiveShadow = true;
+    m.name = 'OSMAtlanticGrass';
+    roadsGroup.add(m);
+  }
+  const gravelAreaGeo = bucketToGeometry(gravelAreaBucket);
+  if (gravelAreaGeo) {
+    const m = new THREE.Mesh(gravelAreaGeo, materials.graniteGravel);
+    m.receiveShadow = true;
+    m.name = 'OSMGraniteGravel';
+    roadsGroup.add(m);
+  }
+  const farmlandAreaGeo = bucketToGeometry(farmlandAreaBucket);
+  if (farmlandAreaGeo) {
+    const m = new THREE.Mesh(farmlandAreaGeo, materials.farmlandSoil);
+    m.receiveShadow = true;
+    m.name = 'OSMFarmlandSoil';
+    roadsGroup.add(m);
+  }
+  const courtAreaGeo = bucketToGeometry(courtAreaBucket);
+  if (courtAreaGeo) {
+    const m = new THREE.Mesh(courtAreaGeo, materials.sportsCourt);
+    m.receiveShadow = true;
+    m.name = 'OSMSportsCourts';
+    roadsGroup.add(m);
   }
   const resAreasGeo = bucketToGeometry(residentialAreaBucket);
   if (resAreasGeo) {
@@ -2579,8 +2710,98 @@ export function buildCuntisHD2DWorld(
     chunks.push(ch);
   }
 
-  // ---------- 6. Collision queries & safe spawn ----------
-  function isBlocked(x, z, radius = 0.75) {
+  // ---------- 6. Collision queries (Buildings + Urban Furniture + Streetlamps + River) ----------
+  const obstacleGrid = new Map();
+  const registeredObstacles = [];
+
+  function insertObstacleIntoGrid(obs) {
+    const r = obs.boundR;
+    const minCx = Math.floor((obs.x - r - 1) / COLLISION_CELL);
+    const maxCx = Math.floor((obs.x + r + 1) / COLLISION_CELL);
+    const minCz = Math.floor((obs.z - r - 1) / COLLISION_CELL);
+    const maxCz = Math.floor((obs.z + r + 1) / COLLISION_CELL);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const key = `${cx},${cz}`;
+        let list = obstacleGrid.get(key);
+        if (!list) {
+          list = [];
+          obstacleGrid.set(key, list);
+        }
+        list.push(obs);
+      }
+    }
+    registeredObstacles.push(obs);
+  }
+
+  function registerCircleCollider(x, z, radius, tag = 'prop') {
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(radius) || radius <= 0) return;
+    insertObstacleIntoGrid({
+      kind: 'circle',
+      x,
+      z,
+      r: radius,
+      boundR: radius,
+      tag,
+    });
+  }
+
+  function registerBoxCollider(x, z, halfW, halfD, yaw = 0, tag = 'prop') {
+    if (!Number.isFinite(x) || !Number.isFinite(z) || halfW <= 0 || halfD <= 0) return;
+    insertObstacleIntoGrid({
+      kind: 'box',
+      x,
+      z,
+      halfW,
+      halfD,
+      cosY: Math.cos(yaw),
+      sinY: Math.sin(yaw),
+      boundR: Math.hypot(halfW, halfD),
+      tag,
+    });
+  }
+
+  function isBlockedByObstacle(x, z, radius) {
+    const minCx = Math.floor((x - radius - 2.5) / COLLISION_CELL);
+    const maxCx = Math.floor((x + radius + 2.5) / COLLISION_CELL);
+    const minCz = Math.floor((z - radius - 2.5) / COLLISION_CELL);
+    const maxCz = Math.floor((z + radius + 2.5) / COLLISION_CELL);
+    const checked = new Set();
+
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const list = obstacleGrid.get(`${cx},${cz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const obs = list[i];
+          if (checked.has(obs)) continue;
+          checked.add(obs);
+
+          const dx = x - obs.x;
+          const dz = z - obs.z;
+          const maxR = obs.boundR + radius;
+          if (dx * dx + dz * dz > maxR * maxR) continue;
+
+          if (obs.kind === 'circle') {
+            return true;
+          }
+          // Exact circle-vs-OBB check in obstacle's local XZ frame
+          const lx = dx * obs.cosY - dz * obs.sinY;
+          const lz = dx * obs.sinY + dz * obs.cosY;
+          const cxLocal = clamp(lx, -obs.halfW, obs.halfW);
+          const czLocal = clamp(lz, -obs.halfD, obs.halfD);
+          const ddx = lx - cxLocal;
+          const ddz = lz - czLocal;
+          if (ddx * ddx + ddz * ddz < radius * radius) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  function isBlocked(x, z, radius = 0.75, opts = null) {
     if (Math.abs(x) > BOUNDS_LIMIT || Math.abs(z) > BOUNDS_LIMIT) return true;
     const minCx = Math.floor((x - radius) / COLLISION_CELL);
     const maxCx = Math.floor((x + radius) / COLLISION_CELL);
@@ -2618,6 +2839,13 @@ export function buildCuntisHD2DWorld(
           }
         }
       }
+    }
+
+    if (!opts?.ignoreObstacles && isBlockedByObstacle(x, z, radius)) {
+      return true;
+    }
+    if (!opts?.ignoreRiver && riverEnhancements.isDeepRiver(x, z, Math.max(0.25, radius * 0.55))) {
+      return true;
     }
     return false;
   }
@@ -2805,6 +3033,8 @@ export function buildCuntisHD2DWorld(
       posts.setMatrixAt(i, dummy.matrix);
       globes.setMatrixAt(i, dummy.matrix);
       cones.setMatrixAt(i, dummy.matrix);
+      // Register solid hitbox for every cast-iron streetlamp post!
+      registerCircleCollider(x, z, 0.34, 'streetlamp');
     }
     posts.instanceMatrix.needsUpdate = true;
     globes.instanceMatrix.needsUpdate = true;
@@ -3043,6 +3273,47 @@ export function buildCuntisHD2DWorld(
   termasSteam.position.set(landmarks.termas.x + 2, landmarks.termas.y + 2.0, landmarks.termas.z - 2);
   worldGroup.add(termasSteam);
 
+  // Build crisp reflection light catalog (hero brass lantern + all streetlamps + hero landmark lights)
+  const playerReflectionLight = {
+    x: landmarks.plaza.x,
+    y: landmarks.plaza.y + 1.55,
+    z: landmarks.plaza.z,
+    r: 0.42,
+    g: 0.28,
+    b: 0.12,
+  };
+  const allReflectionLights = [playerReflectionLight];
+  for (let i = 0; i < lampPositions.length; i++) {
+    const [lx, ly, lz] = lampPositions[i];
+    allReflectionLights.push({
+      x: lx,
+      y: ly + 4.25,
+      z: lz,
+      r: 1.0,
+      g: 0.78,
+      b: 0.44,
+    });
+  }
+  for (const hl of heroLights) {
+    const p = hl.light.position;
+    const c = hl.light.color;
+    allReflectionLights.push({
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      r: c.r,
+      g: c.g,
+      b: c.b,
+    });
+  }
+  updateNearestReflectionLights(reflectionUniforms, allReflectionLights, landmarks.plaza);
+
+  // Crisp pixel-art water splash ripples when Brais walks over wet streets/plazas
+  const footstepRipples = createFootstepRippleSystem(worldGroup);
+  function spawnFootstepRipple(x, z) {
+    footstepRipples.spawn(x, getGroundY(x, z) + 0.145, z, 0x9fe0ff);
+  }
+
   // ---------- 13. Update, Dynamic Zoom Fog, Camera-Adaptive Rain & Frustum Culling ----------
   const frustum = new THREE.Frustum();
   const projScreenMatrix = new THREE.Matrix4();
@@ -3079,7 +3350,14 @@ export function buildCuntisHD2DWorld(
     if (focusPos) {
       fp.set(focusPos.x, focusPos.y, focusPos.z);
       skyDome.position.set(fp.x, fp.y, fp.z);
+      playerReflectionLight.x = fp.x;
+      playerReflectionLight.y = fp.y + 1.55;
+      playerReflectionLight.z = fp.z;
+      updateNearestReflectionLights(reflectionUniforms, allReflectionLights, fp);
     }
+
+    riverEnhancements.update(dt || 0, t);
+    footstepRipples.update(dt || 0);
 
     if (camera && camera.position) {
       if (camera.updateMatrixWorld) camera.updateMatrixWorld();
@@ -3154,6 +3432,11 @@ export function buildCuntisHD2DWorld(
     getGroundY,
     isBlocked,
     findSafeSpawn,
+    registerCircleCollider,
+    registerBoxCollider,
+    isDeepRiver: riverEnhancements.isDeepRiver,
+    spawnFootstepRipple,
+    registeredObstacles,
     landmarks,
     setCameraDistance,
     update,

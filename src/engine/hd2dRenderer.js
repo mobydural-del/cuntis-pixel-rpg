@@ -122,9 +122,9 @@ export function createHD2DRenderer(container, scene, camera) {
   const renderPass = new RenderPass(activeScene, activeCamera);
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(internalW, internalH),
-    0.42, // strength
-    0.38, // radius
-    0.72  // threshold
+    0.30, // crisp glow without blurring sharp reflections
+    0.26, // tight radius for pixel-art clarity
+    0.86  // high threshold so only bright lamps/beacons bloom
   );
   const moodPass = new ShaderPass(HD2DMoodShader);
   const outputPass = new OutputPass();

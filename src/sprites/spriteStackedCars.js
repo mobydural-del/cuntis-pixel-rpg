@@ -1067,8 +1067,12 @@ function acquireSharedAssets() {
     for (let s = 0; s < SLICE_COUNT; s++) {
       const grid = builder(s);
       const tex = createSliceTextureFromGrid(grid);
+      const t = SLICE_COUNT > 1 ? s / (SLICE_COUNT - 1) : 1;
+      // Subtle vertical Ambient Occlusion: 0.80 at bottom tires/chassis rising smoothly to 1.05 on roof
+      const ao = 0.80 + t * 0.25;
       const mat = new THREE.MeshStandardMaterial({
         map: tex,
+        color: new THREE.Color(ao, ao, ao),
         alphaTest: 0.5,
         side: THREE.DoubleSide,
         roughness: 0.55,
@@ -1343,25 +1347,19 @@ function buildCarGroup(variant, assets, index) {
   shadow.renderOrder = 1;
   carGroup.add(shadow);
 
-  // 14 stacked horizontal pixel-art slices + mid-step fill sub-slices (2x density, zero extra VRAM)
+  // 14 stacked horizontal pixel-art slices + tri-step sub-slices (0, 0.33, 0.66) using shared mats/geo
   const sliceMats = assets.variantMaterials[variant];
   const slices = [];
+  const subSteps = [0, 0.33, 0.66];
   for (let s = 0; s < SLICE_COUNT; s++) {
-    const baseY = SLICE_Y_MIN + s * SLICE_STEP;
-    const mesh = new THREE.Mesh(assets.sliceGeo, sliceMats[s]);
-    mesh.position.y = baseY;
-    mesh.castShadow = false;
-    mesh.receiveShadow = true;
-    slices.push(mesh);
-    carGroup.add(mesh);
-
-    if (s < SLICE_COUNT - 1) {
-      const mid = new THREE.Mesh(assets.sliceGeo, sliceMats[s]);
-      mid.position.y = baseY + SLICE_STEP * 0.5;
-      mid.castShadow = false;
-      mid.receiveShadow = false;
-      slices.push(mid);
-      carGroup.add(mid);
+    for (const sub of subSteps) {
+      if (sub > 0 && s === SLICE_COUNT - 1) continue;
+      const mesh = new THREE.Mesh(assets.sliceGeo, sliceMats[s]);
+      mesh.position.y = SLICE_Y_MIN + (s + sub) * SLICE_STEP;
+      mesh.castShadow = false;
+      mesh.receiveShadow = sub === 0;
+      slices.push(mesh);
+      carGroup.add(mesh);
     }
   }
 
@@ -1645,7 +1643,7 @@ export function createSpriteStackedTraffic(scene, osmData, getGroundY) {
       car.group.position.set(wx, wy + track.yOff + bobY, wz);
       car.group.rotation.set(car.pitch, car.yaw, 0, 'YXZ');
 
-      // Dynamically tighten vertical sprite-stack spacing when camera is low/close
+      // Keep chunky, solid 3D car volume (0.96..1.06) across all camera angles & distances
       if (camPos) {
         const dx = camPos.x - wx;
         const dy = Math.max(0.5, camPos.y - (wy + track.yOff));
@@ -1654,11 +1652,31 @@ export function createSpriteStackedTraffic(scene, osmData, getGroundY) {
         const pitchSin = clamp(dy / Math.max(1, dist), 0.15, 1.0);
         const distFactor = clamp((dist - 10) / 30, 0, 1);
         const blend = clamp(Math.max((pitchSin - 0.28) / 0.45, distFactor * 0.75), 0, 1);
-        car.group.scale.y = 0.68 + 0.32 * blend;
+        car.group.scale.y = 0.96 + 0.10 * blend;
       } else {
         car.group.scale.y = 1.0;
       }
     }
+  }
+
+  function isBlockedByCar(x, z, radius = 0.55) {
+    if (disposed || !group.visible) return false;
+    const halfW = 0.95;
+    const halfL = 1.75;
+    const rSq = radius * radius;
+    for (let i = 0; i < cars.length; i++) {
+      const car = cars[i];
+      const dx = x - car.worldPos.x;
+      const dz = z - car.worldPos.z;
+      const localFwd = dx * car.fwd.x + dz * car.fwd.y;
+      const localLat = -dx * car.fwd.y + dz * car.fwd.x;
+      const clampedFwd = clamp(localFwd, -halfL, halfL);
+      const clampedLat = clamp(localLat, -halfW, halfW);
+      const df = localFwd - clampedFwd;
+      const dl = localLat - clampedLat;
+      if (df * df + dl * dl < rSq) return true;
+    }
+    return false;
   }
 
   function setVisible(visible) {
@@ -1676,7 +1694,7 @@ export function createSpriteStackedTraffic(scene, osmData, getGroundY) {
     releaseSharedAssets();
   }
 
-  return { group, cars, update, setVisible, dispose };
+  return { group, cars, update, isBlockedByCar, setVisible, dispose };
 }
 
 /**

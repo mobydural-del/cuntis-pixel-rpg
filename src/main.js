@@ -21,10 +21,10 @@ import { createTitleScreen16Bit } from './ui/titleScreen16Bit.js';
 import { createPixelMap } from './ui/pixelMap.js';
 
 const CAMERA_MODES = [
-  { name: 'HD-2D Clásica', dist: 20.0, pitchDeg: 35, fov: 38 },
-  { name: 'Rúa de Presto', dist: 13.0, pitchDeg: 24, fov: 46 },
-  { name: 'Vista Alta', dist: 36.0, pitchDeg: 46, fov: 36 },
-  { name: 'Panorámica Vila', dist: 76.0, pitchDeg: 58, fov: 40 },
+  { name: 'HD-2D Clásica', dist: 22.0, pitchDeg: 47, fov: 34 },
+  { name: 'Rúa de Presto', dist: 14.5, pitchDeg: 38, fov: 40 },
+  { name: 'Vista Alta', dist: 38.0, pitchDeg: 55, fov: 34 },
+  { name: 'Panorámica Vila', dist: 76.0, pitchDeg: 64, fov: 38 },
 ];
 
 const ENTERABLE_IDS = [
@@ -193,7 +193,7 @@ async function init() {
       hud.updateCameraReadout({ yawDeg: THREE.MathUtils.radToDeg(camYawRad) });
     },
     onCameraTilt: (degDelta) => {
-      camPitchDeg = THREE.MathUtils.clamp(camPitchDeg + degDelta, 14, 80);
+      camPitchDeg = THREE.MathUtils.clamp(camPitchDeg + degDelta, 24, 76);
       hud.updateCameraReadout({ pitchDeg: camPitchDeg });
     },
     onCameraFov: (deg) => {
@@ -322,6 +322,8 @@ async function init() {
     landmarks: world.landmarks,
     getGroundY: world.getGroundY,
     isBlocked: world.isBlocked,
+    registerCircleCollider: world.registerCircleCollider,
+    registerBoxCollider: world.registerBoxCollider,
   });
   interiors = createInteriorsManager(scene, createCharacterSprite);
 
@@ -802,7 +804,7 @@ async function init() {
     lastDragX = e.clientX;
     lastDragY = e.clientY;
     camYawRad -= dx * 0.0085;
-    camPitchDeg = THREE.MathUtils.clamp(camPitchDeg + dy * 0.28, 14, 80);
+    camPitchDeg = THREE.MathUtils.clamp(camPitchDeg + dy * 0.28, 24, 76);
     hud.updateCameraReadout({
       yawDeg: THREE.MathUtils.radToDeg(camYawRad),
       pitchDeg: camPitchDeg,
@@ -885,10 +887,18 @@ async function init() {
     hd2d.resize();
   });
 
-  // Collision helper
+  // Collision helper (buildings, urban furniture, streetlamps, tree trunks, deep river & cars)
   function isPosBlocked(x, z) {
     if (activeInterior) return interiors.isBlocked(x, z, 0.55);
-    return world.isBlocked(x, z, 0.65);
+    if (world.isBlocked(x, z, 0.56)) return true;
+    if (
+      traffic?.isBlockedByCar &&
+      traffic.isBlockedByCar(x, z, 0.42) &&
+      !traffic.isBlockedByCar(playerPos.x, playerPos.z, 0.42)
+    ) {
+      return true;
+    }
+    return false;
   }
 
   function getSurfaceY(x, z) {
@@ -949,7 +959,7 @@ async function init() {
         hud.updateCameraReadout({ yawDeg: THREE.MathUtils.radToDeg(camYawRad) });
       }
       if (tiltInput !== 0) {
-        camPitchDeg = THREE.MathUtils.clamp(camPitchDeg + tiltInput * 42 * dt, 14, 80);
+        camPitchDeg = THREE.MathUtils.clamp(camPitchDeg + tiltInput * 42 * dt, 24, 76);
         hud.updateCameraReadout({ pitchDeg: camPitchDeg });
       }
 
@@ -1027,6 +1037,9 @@ async function init() {
         stepAudioTimer -= dt;
         if (stepAudioTimer <= 0) {
           audio.playStep();
+          if (!activeInterior) {
+            world.spawnFootstepRipple?.(playerPos.x, playerPos.z);
+          }
           stepAudioTimer = sprint > 1 ? 0.24 : 0.34;
         }
       }

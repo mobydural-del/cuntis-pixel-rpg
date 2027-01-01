@@ -8,8 +8,8 @@ import * as THREE from 'three';
  * outlines (#14121d), alphaTest = 0.5 (zero sorting glitches!), and NO castShadow on
  * stacked slices for crisp 60 FPS on Intel HD Graphics 5500.
  *
- * Repeated props (trees, benches, hórreos) are batched via InstancedMesh per slice
- * so draw calls stay minimal even with ~70 sprite-stacked pines & eucalyptus!
+ * Repeated props (trees, benches, hórreos, planters, bollards, trashbins) are batched
+ * via InstancedMesh per slice so draw calls stay minimal even with ~240 sprite-stacked props!
  */
 
 const OUTLINE_COLOR = '#14121d';
@@ -119,7 +119,128 @@ function createContactShadowTexture() {
   return tex;
 }
 
-// ---------- Pixel-Art Slice Builders for All 8 Variants ----------
+function createSplashRingTexture() {
+  const s = 16;
+  const g = createGrid(s, s);
+  for (let y = 0; y < s; y++) {
+    for (let x = 0; x < s; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5);
+      if (d >= 5.2 && d <= 6.6) {
+        setPx(g, x, y, ((x + y) & 1) === 0 ? '#d8ffff' : '#7ef7f2');
+      } else if (d >= 2.8 && d <= 3.7) {
+        setPx(g, x, y, '#a8fffb');
+      } else if (d <= 1.2) {
+        setPx(g, x, y, '#ffffff');
+      }
+    }
+  }
+  return gridToTexture(g);
+}
+
+function createWaterShimmerTexture() {
+  const s = 26;
+  const g = createGrid(s, s);
+  for (let y = 0; y < s; y++) {
+    for (let x = 0; x < s; x++) {
+      const dx = x - 12.5;
+      const dy = y - 12.5;
+      const d = Math.hypot(dx, dy);
+      if (d >= 3.8 && d <= 7.8) {
+        const ang = Math.atan2(dy, dx);
+        const h = ((x * 29 + y * 13) & 15);
+        if (h === 0 || (d > 6.3 && d < 7.2 && Math.sin(ang * 6) > 0.35)) {
+          setPx(g, x, y, '#e6ffff');
+        } else if (h < 4 || Math.sin(d * 2.4 + ang * 2) > 0.55) {
+          setPx(g, x, y, '#84f7f2');
+        } else if (h < 9) {
+          setPx(g, x, y, '#32c7c2');
+        }
+      }
+    }
+  }
+  return gridToTexture(g);
+}
+
+function createWaterGlintRingTexture() {
+  const s = 24;
+  const g = createGrid(s, s);
+  const pts = [
+    [11, 5], [16, 7], [18, 12], [15, 17],
+    [9, 18], [5, 14], [6, 8], [13, 6],
+    [17, 10], [12, 18], [7, 16], [8, 6],
+  ];
+  for (let i = 0; i < pts.length; i++) {
+    const [px, py] = pts[i];
+    setPx(g, px, py, i % 3 === 0 ? '#ffffff' : '#b8fffa');
+    if (i % 4 === 0) {
+      setPx(g, px + 1, py, '#7ef7f2');
+      setPx(g, px, py + 1, '#7ef7f2');
+    }
+  }
+  return gridToTexture(g);
+}
+
+function createWaterJetTexture() {
+  const g = createGrid(4, 12);
+  for (let y = 0; y < 12; y++) {
+    const isDrop = y % 3 === 0;
+    setPx(g, 1, y, isDrop ? '#e6ffff' : '#7ef7f2');
+    setPx(g, 2, y, y % 4 === 1 ? '#ffffff' : '#4adcd6');
+    if (y % 4 === 2) setPx(g, 0, y, '#8ffaf5');
+    if (y % 4 === 0) setPx(g, 3, y, '#8ffaf5');
+  }
+  const tex = gridToTexture(g);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+function buildParabolicJetGeometry() {
+  // Crossed thin curved ribbon arching cleanly from spout (0, 1.56, 0.72) to basin (0, 0.87, 1.03)
+  const segs = 7;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const p0 = new THREE.Vector3(0, 1.58, 0.70);
+  const p1 = new THREE.Vector3(0, 1.50, 0.96);
+  const p2 = new THREE.Vector3(0, 0.87, 1.03);
+  const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+  const pts = curve.getPoints(segs);
+
+  let vertBase = 0;
+  for (const mode of [0, 1]) {
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const p = pts[i];
+      const hw = 0.052 + t * 0.042;
+      if (mode === 0) {
+        // Vertical ribbon facing sideways
+        positions.push(p.x - hw, p.y, p.z, p.x + hw, p.y, p.z);
+      } else {
+        // Perpendicular ribbon for volume from every camera orbit
+        const tang = curve.getTangent(t);
+        const ny = -tang.z * hw;
+        const nz = tang.y * hw;
+        positions.push(p.x, p.y - ny, p.z - nz, p.x, p.y + ny, p.z + nz);
+      }
+      uvs.push(0, 1 - t, 1, 1 - t);
+      if (i < segs) {
+        const a = vertBase + i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    vertBase += (segs + 1) * 2;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ---------- Pixel-Art Slice Builders for All 11 Variants ----------
 
 /**
  * 1. Galician Hórreo (14 slices, 28×18 px)
@@ -656,6 +777,218 @@ function buildBarberPoleSlice(i) {
   return g;
 }
 
+/**
+ * 9. Carved Granite Flower Trough — Xardineira (8 slices, 18×12 px)
+ * Carved granite basin with soil, green foliage, and red/gold Galician flowers!
+ */
+function buildPlanterSlice(i) {
+  const g = createGrid(18, 12);
+  const stDk = '#5b5852';
+  const stMd = '#8f8b82';
+  const stHi = '#b5b0a4';
+  const stTop = '#cfc9bc';
+  const soilDk = '#3b281c';
+  const soilMd = '#573b27';
+  const leafSh = '#1e4226';
+  const leafDk = '#2d6134';
+  const leafMd = '#488c44';
+  const leafHi = '#6fb858';
+  const redDk = '#a8222a';
+  const redMd = '#de3c3c';
+  const redHi = '#ff7266';
+  const goldDk = '#c28c19';
+  const goldMd = '#ebb62d';
+  const goldHi = '#ffe675';
+
+  if (i === 0) {
+    // Stepped granite feet / plinth
+    fillRect(g, 2, 2, 15, 9, stDk);
+    fillRect(g, 3, 3, 14, 8, stMd);
+  } else if (i === 1) {
+    // Solid carved trough lower wall
+    fillRect(g, 1, 2, 16, 9, stDk);
+    fillRect(g, 2, 2, 15, 9, stMd);
+    fillRect(g, 4, 2, 13, 2, stDk);
+    fillRect(g, 4, 9, 13, 9, stDk);
+  } else if (i === 2) {
+    // Mid trough with recessed masonry panel molding
+    fillRect(g, 1, 2, 16, 9, stMd);
+    fillRect(g, 2, 3, 15, 8, stDk);
+    fillRect(g, 3, 4, 14, 7, soilDk);
+    fillRect(g, 4, 2, 13, 2, stHi);
+    fillRect(g, 4, 9, 13, 9, stHi);
+    setPx(g, 1, 5, stHi);
+    setPx(g, 16, 6, stHi);
+  } else if (i === 3) {
+    // Upper stone walls + rich dark soil bed
+    fillRect(g, 1, 2, 16, 9, stMd);
+    fillRect(g, 2, 3, 15, 8, soilDk);
+    for (let x = 3; x <= 14; x++) {
+      for (let y = 4; y <= 7; y++) {
+        setPx(g, x, y, ((x + y) & 1) === 0 ? soilMd : soilDk);
+      }
+    }
+    setPx(g, 5, 5, leafSh);
+    setPx(g, 12, 6, leafSh);
+  } else if (i === 4) {
+    // Carved projecting stone lip rim + sprouting foliage
+    fillRect(g, 1, 1, 16, 10, stHi);
+    fillRect(g, 2, 2, 15, 9, stTop);
+    fillRect(g, 3, 3, 14, 8, soilMd);
+    fillRect(g, 3, 3, 6, 6, leafDk);
+    fillRect(g, 7, 4, 11, 8, leafSh);
+    fillRect(g, 11, 3, 14, 7, leafDk);
+    setPx(g, 5, 5, leafMd);
+    setPx(g, 13, 5, leafMd);
+  } else if (i === 5) {
+    // Lush overflowing foliage base
+    fillRect(g, 2, 2, 15, 9, leafSh);
+    fillRect(g, 3, 2, 14, 8, leafDk);
+    for (let x = 3; x <= 14; x++) {
+      for (let y = 3; y <= 8; y++) {
+        const h = (x * 7 + y * 13) & 3;
+        if (h === 0) setPx(g, x, y, leafHi);
+        else if (h < 3) setPx(g, x, y, leafMd);
+      }
+    }
+    // Lower tucked buds
+    setPx(g, 4, 8, redDk);
+    setPx(g, 9, 3, goldDk);
+    setPx(g, 13, 8, redDk);
+  } else if (i === 6) {
+    // Dense bushy crown bursting with red & gold Galician blooms
+    fillEllipse(g, 5.0, 5.5, 3.2, 2.8, leafDk);
+    fillEllipse(g, 9.0, 5.8, 3.4, 2.9, leafMd);
+    fillEllipse(g, 12.8, 5.3, 3.1, 2.7, leafDk);
+    // Red camellia/geranium clusters
+    fillRect(g, 3, 4, 4, 5, redMd); setPx(g, 3, 4, redHi);
+    fillRect(g, 10, 6, 11, 7, redMd); setPx(g, 11, 6, redHi);
+    setPx(g, 14, 4, redDk);
+    // Gold toxo/marigold clusters
+    fillRect(g, 6, 6, 7, 7, goldMd); setPx(g, 6, 6, goldHi);
+    fillRect(g, 8, 3, 9, 4, goldMd); setPx(g, 8, 3, goldHi);
+    fillRect(g, 12, 4, 13, 5, goldMd); setPx(g, 13, 4, goldHi);
+  } else if (i === 7) {
+    // Crisp top blossom petals & bright green leaf tips
+    setPx(g, 4, 4, redHi); setPx(g, 5, 5, redMd);
+    setPx(g, 7, 6, goldHi); setPx(g, 6, 7, goldMd);
+    setPx(g, 8, 3, goldHi); setPx(g, 9, 4, '#fff2b0');
+    setPx(g, 11, 6, redHi); setPx(g, 10, 7, redMd);
+    setPx(g, 13, 4, goldHi); setPx(g, 14, 5, goldMd);
+    setPx(g, 5, 3, leafHi); setPx(g, 12, 7, leafHi);
+    setPx(g, 8, 6, leafMd); setPx(g, 10, 4, leafHi);
+  }
+
+  addOutline(g);
+  return g;
+}
+
+/**
+ * 10. Traditional Cuntis Carved Granite Bollard — Bolardo de Granito (8 slices, 10×10 px)
+ */
+function buildBollardSlice(i) {
+  const g = createGrid(10, 10);
+  const stDk = '#57544e';
+  const stMd = '#87837a';
+  const stHi = '#b2ada1';
+  const stTop = '#d9d4c7';
+  const groove = '#4a4741';
+
+  if (i === 0) {
+    // Chamfered granite foot
+    fillRect(g, 2, 2, 7, 7, stDk);
+    setPx(g, 2, 2, null); setPx(g, 7, 2, null);
+    setPx(g, 2, 7, null); setPx(g, 7, 7, null);
+    fillRect(g, 3, 3, 6, 6, stMd);
+  } else if (i === 1 || i === 2) {
+    fillCircle(g, 4.5, 4.5, 2.5, stMd);
+    setPx(g, 3, 3, stHi);
+    setPx(g, 4, 3, stHi);
+    setPx(g, 6, 6, stDk);
+  } else if (i === 3 || i === 4) {
+    fillCircle(g, 4.5, 4.5, 2.3, stMd);
+    setPx(g, 3, 3, stHi);
+    setPx(g, 5, 6, stDk);
+    if (i === 4) setPx(g, 4, 3, stHi);
+  } else if (i === 5) {
+    // Decorative recessed neck groove
+    fillCircle(g, 4.5, 4.5, 1.9, groove);
+    setPx(g, 4, 4, stMd);
+    setPx(g, 5, 4, stHi);
+  } else if (i === 6) {
+    // Chamfered stone shoulder
+    fillCircle(g, 4.5, 4.5, 2.2, stHi);
+    setPx(g, 6, 6, stMd);
+    setPx(g, 3, 3, stTop);
+  } else if (i === 7) {
+    // Carved dome cap
+    fillCircle(g, 4.5, 4.5, 1.4, stTop);
+    setPx(g, 4, 4, '#ede8dc');
+  }
+
+  addOutline(g);
+  return g;
+}
+
+/**
+ * 11. Vintage Dark-Green & Cast-Iron Litter Bin — Papeleira (8 slices, 10×10 px)
+ */
+function buildTrashbinSlice(i) {
+  const g = createGrid(10, 10);
+  const ironDk = '#1d2228';
+  const ironMd = '#37404c';
+  const ironHi = '#5b6678';
+  const grnDk = '#1b382a';
+  const grnMd = '#2d5e43';
+  const grnHi = '#488a63';
+  const inner = '#14171c';
+  const gold = '#deb24b';
+
+  if (i === 0) {
+    fillCircle(g, 4.5, 4.5, 2.6, ironDk);
+    fillCircle(g, 4.5, 4.5, 1.6, ironMd);
+  } else if (i === 1) {
+    fillCircle(g, 4.5, 4.5, 1.4, ironMd);
+    setPx(g, 4, 4, ironHi);
+  } else if (i === 2) {
+    fillCircle(g, 4.5, 4.5, 2.6, grnDk);
+    fillCircle(g, 4.5, 4.5, 1.8, grnMd);
+    setPx(g, 2, 4, ironMd);
+    setPx(g, 7, 4, ironMd);
+  } else if (i >= 3 && i <= 5) {
+    fillCircle(g, 4.5, 4.5, 2.8, grnMd);
+    setPx(g, 3, 3, grnHi);
+    setPx(g, 4, 3, grnHi);
+    setPx(g, 6, 6, grnDk);
+    // Cast-iron vertical straps
+    setPx(g, 2, 4, ironMd); setPx(g, 7, 4, ironMd);
+    setPx(g, 4, 2, ironMd); setPx(g, 5, 2, ironMd);
+    setPx(g, 4, 7, ironMd); setPx(g, 5, 7, ironMd);
+    if (i === 4) {
+      // Tiny municipal crest badge on front face
+      setPx(g, 4, 7, gold);
+      setPx(g, 5, 7, gold);
+    }
+  } else if (i === 6) {
+    // Open rim collar with dark interior well
+    fillCircle(g, 4.5, 4.5, 2.9, ironMd);
+    fillCircle(g, 4.5, 4.5, 1.9, inner);
+    setPx(g, 2, 3, ironHi);
+    setPx(g, 3, 2, ironHi);
+    setPx(g, 6, 2, ironHi);
+  } else if (i === 7) {
+    // Hooded rain cover over rear half
+    fillRect(g, 2, 2, 7, 5, grnDk);
+    fillRect(g, 3, 2, 6, 4, grnMd);
+    fillRect(g, 3, 3, 5, 3, grnHi);
+    setPx(g, 4, 2, ironHi);
+    setPx(g, 5, 2, ironHi);
+  }
+
+  addOutline(g);
+  return g;
+}
+
 const VARIANT_SPECS = {
   horreo: {
     sliceCount: 14,
@@ -729,6 +1062,33 @@ const VARIANT_SPECS = {
     shadowScale: 0.55,
     builder: buildBarberPoleSlice,
   },
+  planter_stack: {
+    sliceCount: 8,
+    planeW: 1.45,
+    planeL: 0.95,
+    yMin: 0.06,
+    yMax: 0.92,
+    shadowScale: 1.05,
+    builder: buildPlanterSlice,
+  },
+  bollard_stack: {
+    sliceCount: 8,
+    planeW: 0.52,
+    planeL: 0.52,
+    yMin: 0.06,
+    yMax: 0.92,
+    shadowScale: 0.48,
+    builder: buildBollardSlice,
+  },
+  trashbin_stack: {
+    sliceCount: 8,
+    planeW: 0.56,
+    planeL: 0.56,
+    yMin: 0.06,
+    yMax: 0.96,
+    shadowScale: 0.50,
+    builder: buildTrashbinSlice,
+  },
 };
 
 // ---------- Shared Asset Cache (textures, materials, geometries) ----------
@@ -764,8 +1124,20 @@ function acquireSharedAssets() {
     for (let i = 0; i < spec.sliceCount; i++) {
       const grid = spec.builder(i);
       const tex = gridToTexture(grid);
+      const t = spec.sliceCount > 1 ? i / (spec.sliceCount - 1) : 1;
+      // Smooth vertical Ambient Occlusion: gently darkened bottom 25% rising smoothly 0.78 -> 1.00
+      let ao = t < 0.25
+        ? 0.78 + (t / 0.25) * 0.12
+        : 0.90 + ((t - 0.25) / 0.75) * 0.10;
+      if (name === 'fonte' && (i === 1 || i === 2 || i === 3)) {
+        ao = Math.max(0.88, ao);
+      } else if (name === 'barber_pole_stack' && i >= 2) {
+        ao = Math.max(0.86, ao);
+      }
+
       const matOpts = {
         map: tex,
+        color: new THREE.Color(ao, ao, ao),
         alphaTest: 0.5,
         side: THREE.DoubleSide,
         roughness: name === 'barber_pole_stack' ? 0.45 : 0.88,
@@ -912,7 +1284,8 @@ function roadHalfWidth(road) {
 }
 
 /**
- * Builds a single standalone sprite-stacked THREE.Group (for hero monuments & spinning pole).
+ * Builds a single standalone sprite-stacked THREE.Group (for hero monuments & spinning pole)
+ * with tri-step sub-slices (0, 0.33, 0.66) so there are zero horizontal gaps even at low tilt.
  */
 function buildSinglePropGroup(assets, variantName, name, withShadow = true, dynamicSlices = null) {
   const v = assets.variants[variantName];
@@ -920,26 +1293,22 @@ function buildSinglePropGroup(assets, variantName, name, withShadow = true, dyna
   g.name = name;
 
   const slices = [];
+  const sliceEntries = [];
+  const subSteps = [0, 0.33, 0.66];
   for (let i = 0; i < v.spec.sliceCount; i++) {
-    const baseY = v.spec.yMin + i * v.yStep;
-    const m = new THREE.Mesh(v.geo, v.materials[i]);
-    m.position.y = baseY;
-    m.castShadow = false;
-    m.receiveShadow = false;
-    g.add(m);
-    slices.push(m);
-    if (dynamicSlices) dynamicSlices.push({ mesh: m, baseY, isOffset: false });
-
-    // Half-step intermediate sub-slice (zero extra VRAM) to prevent gaps at low camera angles
-    if (i < v.spec.sliceCount - 1) {
-      const midY = baseY + v.yStep * 0.5;
-      const mid = new THREE.Mesh(v.geo, v.materials[i]);
-      mid.position.y = midY;
-      mid.castShadow = false;
-      mid.receiveShadow = false;
-      g.add(mid);
-      slices.push(mid);
-      if (dynamicSlices) dynamicSlices.push({ mesh: mid, baseY: midY, isOffset: false });
+    for (const sub of subSteps) {
+      if (sub > 0 && i === v.spec.sliceCount - 1) continue;
+      const baseY = v.spec.yMin + (i + sub) * v.yStep;
+      const m = new THREE.Mesh(v.geo, v.materials[i]);
+      m.position.y = baseY;
+      m.castShadow = false;
+      m.receiveShadow = false;
+      g.add(m);
+      slices.push(m);
+      sliceEntries.push({ mesh: m, sliceIdx: i, sub });
+      if (dynamicSlices) {
+        dynamicSlices.push({ mesh: m, baseY, yMin: v.spec.yMin, isOffset: false });
+      }
     }
   }
 
@@ -952,7 +1321,7 @@ function buildSinglePropGroup(assets, variantName, name, withShadow = true, dyna
     g.add(sh);
   }
 
-  return { group: g, slices };
+  return { group: g, slices, sliceEntries };
 }
 
 /**
@@ -1006,7 +1375,9 @@ function buildInstancedPropGroup(assets, variantName, transforms, groupName, dyn
       }
       im.instanceMatrix.needsUpdate = true;
       g.add(im);
-      if (dynamicSlices) dynamicSlices.push({ mesh: im, baseY: baseSliceY, isOffset: true });
+      if (dynamicSlices) {
+        dynamicSlices.push({ mesh: im, baseY: baseSliceY, yMin: v.spec.yMin, isOffset: true });
+      }
     }
   }
 
@@ -1015,7 +1386,14 @@ function buildInstancedPropGroup(assets, variantName, transforms, groupName, dyn
 
 export function createSpriteStackedProps(
   scene,
-  { osmData, landmarks = {}, getGroundY, isBlocked } = {}
+  {
+    osmData,
+    landmarks = {},
+    getGroundY,
+    isBlocked,
+    registerCircleCollider,
+    registerBoxCollider,
+  } = {}
 ) {
   const assets = acquireSharedAssets();
   const group = new THREE.Group();
@@ -1024,9 +1402,32 @@ export function createSpriteStackedProps(
 
   const safeGroundY = typeof getGroundY === 'function' ? getGroundY : () => 0;
   const safeIsBlocked = typeof isBlocked === 'function' ? isBlocked : () => false;
+  const dynamicSlices = [];
+  const colliders = [];
+
+  function addCircleCollider(x, z, r, tag) {
+    colliders.push({ kind: 'circle', x, z, r, tag });
+    if (typeof registerCircleCollider === 'function') {
+      registerCircleCollider(x, z, r, tag);
+    }
+  }
+
+  function addBoxCollider(x, z, halfW, halfD, yaw, tag) {
+    colliders.push({ kind: 'box', x, z, halfW, halfD, yaw, tag });
+    if (typeof registerBoxCollider === 'function') {
+      registerBoxCollider(x, z, halfW, halfD, yaw, tag);
+    }
+  }
 
   const roadSegs = buildSegmentList(osmData?.roads, roadHalfWidth);
   const riverSegs = buildSegmentList(osmData?.waterways, () => 6.0);
+
+  const plaza = landmarks?.plaza || { x: 10, z: -2 };
+  const concello = landmarks?.concello || { x: -8, z: 0.5 };
+  const ig = landmarks?.iglesia || { x: -27, z: -6 };
+  const termas = landmarks?.termas || { x: -116, z: -36 };
+  const bp = landmarks?.barberia_paco || { x: 36, z: -18 };
+  const puente = landmarks?.puente || { x: -153.95, z: -138.4 };
 
   const doorwayGuards = Object.values(landmarks)
     .filter((lm) => lm && typeof lm.x === 'number' && typeof lm.z === 'number')
@@ -1043,7 +1444,7 @@ export function createSpriteStackedProps(
     return true;
   }
 
-  function isClearOfDoorways(x, z, minDist = 3.2) {
+  function isClearOfDoorways(x, z, minDist = 3.4) {
     for (let i = 0; i < doorwayGuards.length; i++) {
       if (Math.hypot(x - doorwayGuards[i].x, z - doorwayGuards[i].z) < minDist) return false;
     }
@@ -1054,13 +1455,16 @@ export function createSpriteStackedProps(
     const checkRoads = opts.checkRoads !== false;
     const checkRiver = opts.checkRiver !== false;
     const checkDoors = opts.checkDoors !== false;
+    const minPlazaDist = opts.minPlazaDist ?? 0;
+    const roadMargin = opts.roadMargin ?? radius * 0.45;
     const maxSearch = opts.maxSearch ?? 16;
 
     const ok = (x, z) => {
       if (safeIsBlocked(x, z, radius)) return false;
       if (checkRiver && isNearSegments(x, z, riverSegs, 0.5)) return false;
-      if (checkRoads && isNearSegments(x, z, roadSegs, radius * 0.45)) return false;
-      if (checkDoors && !isClearOfDoorways(x, z, opts.doorDist ?? 3.0)) return false;
+      if (checkRoads && isNearSegments(x, z, roadSegs, roadMargin)) return false;
+      if (minPlazaDist > 0 && Math.hypot(x - plaza.x, z - plaza.z) < minPlazaDist) return false;
+      if (checkDoors && !isClearOfDoorways(x, z, opts.doorDist ?? 3.4)) return false;
       if (!isClearOfProps(x, z, radius)) return false;
       return true;
     };
@@ -1084,21 +1488,57 @@ export function createSpriteStackedProps(
       x: -42.2,
       z: -130.5,
     };
-  const fonteObj = buildSinglePropGroup(assets, 'fonte', 'FonteCatroCanos', true);
+  const fonteObj = buildSinglePropGroup(assets, 'fonte', 'FonteCatroCanos', true, dynamicSlices);
   fonteObj.group.position.set(fontePos.x, safeGroundY(fontePos.x, fontePos.z), fontePos.z);
   group.add(fonteObj.group);
   occupiedProps.push({ x: fontePos.x, z: fontePos.z, r: 2.6 });
+  addCircleCollider(fontePos.x, fontePos.z, 1.90, 'fonte');
 
-  // Animated turquoise water spouts pouring from the 4 bronze canos
-  const jetGeo = new THREE.PlaneGeometry(0.18, 0.95);
-  const jetMat = new THREE.MeshBasicMaterial({
-    color: 0x7ef7f2,
+  // Animated turquoise parabolic water jets, concentric pixel-art splash rings & shimmering water surface
+  const jetGeo = buildParabolicJetGeometry();
+  const jetTex = createWaterJetTexture();
+  const splashGeo = new THREE.PlaneGeometry(0.92, 0.92);
+  splashGeo.rotateX(-Math.PI / 2);
+  const splashTex = createSplashRingTexture();
+  const shimmerGeo = new THREE.PlaneGeometry(3.25, 3.25);
+  shimmerGeo.rotateX(-Math.PI / 2);
+  const shimmerTex = createWaterShimmerTexture();
+  const glintGeo = new THREE.PlaneGeometry(2.85, 2.85);
+  glintGeo.rotateX(-Math.PI / 2);
+  const glintTex = createWaterGlintRingTexture();
+
+  const fonteWaterGroup = new THREE.Group();
+  fonteWaterGroup.name = 'FonteWaterFX';
+  fonteObj.group.add(fonteWaterGroup);
+
+  const shimmerMat = new THREE.MeshBasicMaterial({
+    map: shimmerTex,
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const shimmerDisc = new THREE.Mesh(shimmerGeo, shimmerMat);
+  shimmerDisc.position.y = 0.872;
+  shimmerDisc.castShadow = false;
+  shimmerDisc.receiveShadow = false;
+  fonteWaterGroup.add(shimmerDisc);
+
+  const glintMat = new THREE.MeshBasicMaterial({
+    map: glintTex,
     transparent: true,
     opacity: 0.72,
-    side: THREE.DoubleSide,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
+  const glintDisc = new THREE.Mesh(glintGeo, glintMat);
+  glintDisc.position.y = 0.878;
+  glintDisc.castShadow = false;
+  glintDisc.receiveShadow = false;
+  fonteWaterGroup.add(glintDisc);
+
   const fonteJets = [];
+  const fonteSplashes = [];
   const spoutDirs = [
     [0, -1],
     [0, 1],
@@ -1109,13 +1549,37 @@ export function createSpriteStackedProps(
     const [dx, dz] = spoutDirs[i];
     const pivot = new THREE.Group();
     pivot.rotation.y = Math.atan2(dx, dz);
-    const jet = new THREE.Mesh(jetGeo, jetMat.clone());
-    jet.position.set(0, 1.15, 0.92);
-    jet.rotation.x = -0.48; // arc cleanly outward along local +Z from spout into basin
+
+    const jMat = new THREE.MeshBasicMaterial({
+      map: jetTex,
+      color: 0xb0fffb,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const jet = new THREE.Mesh(jetGeo, jMat);
     jet.castShadow = false;
+    jet.receiveShadow = false;
     pivot.add(jet);
-    fonteObj.group.add(pivot);
-    fonteJets.push({ mesh: jet, phase: i * 1.1 });
+
+    const sMat = new THREE.MeshBasicMaterial({
+      map: splashTex,
+      color: 0xd0fffe,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const splash = new THREE.Mesh(splashGeo, sMat);
+    splash.position.set(0, 0.888, 1.03);
+    splash.castShadow = false;
+    splash.receiveShadow = false;
+    pivot.add(splash);
+
+    fonteWaterGroup.add(pivot);
+    fonteJets.push({ mesh: jet, mat: jMat, phase: i * 1.15 });
+    fonteSplashes.push({ mesh: splash, mat: sMat, phase: i * 0.27 });
   }
 
   // ---------- 2. Monumento aos Canteiros (exact GPS: -44.3, 19.4) ----------
@@ -1124,7 +1588,7 @@ export function createSpriteStackedProps(
       x: -44.3,
       z: 19.4,
     };
-  const canteirosObj = buildSinglePropGroup(assets, 'canteiros', 'MonumentoCanteiros', true);
+  const canteirosObj = buildSinglePropGroup(assets, 'canteiros', 'MonumentoCanteiros', true, dynamicSlices);
   canteirosObj.group.position.set(
     canteirosPos.x,
     safeGroundY(canteirosPos.x, canteirosPos.z),
@@ -1132,16 +1596,16 @@ export function createSpriteStackedProps(
   );
   group.add(canteirosObj.group);
   occupiedProps.push({ x: canteirosPos.x, z: canteirosPos.z, r: 2.0 });
+  addBoxCollider(canteirosPos.x, canteirosPos.z, 1.18, 1.18, 0, 'canteiros');
 
   // ---------- 3. Galician Cruceiro right beside Igrexa de Santa María ----------
-  const ig = landmarks?.iglesia || { x: -27, z: -6 };
   const cruceiroPos =
     findSafeSpot(ig.x - 4.4, ig.z + 3.2, 1.1, { checkRoads: true, maxSearch: 14 }) ||
     findSafeSpot(ig.x - 3.6, ig.z + 2.6, 0.9, { checkRoads: false, maxSearch: 10 }) || {
       x: ig.x - 4.4,
       z: ig.z + 3.2,
     };
-  const cruceiroObj = buildSinglePropGroup(assets, 'cruceiro', 'CruceiroSantaMaria', true);
+  const cruceiroObj = buildSinglePropGroup(assets, 'cruceiro', 'CruceiroSantaMaria', true, dynamicSlices);
   cruceiroObj.group.position.set(
     cruceiroPos.x,
     safeGroundY(cruceiroPos.x, cruceiroPos.z),
@@ -1149,6 +1613,7 @@ export function createSpriteStackedProps(
   );
   group.add(cruceiroObj.group);
   occupiedProps.push({ x: cruceiroPos.x, z: cruceiroPos.z, r: 1.5 });
+  addBoxCollider(cruceiroPos.x, cruceiroPos.z, 0.88, 0.88, 0, 'cruceiro');
 
   // ---------- 4. 4 Galician Hórreos (near Igrexa, Río Gallo & rural edges) ----------
   const horreoTargets = [
@@ -1161,17 +1626,16 @@ export function createSpriteStackedProps(
   for (const ht of horreoTargets) {
     const p = findSafeSpot(ht.x, ht.z, 2.0, { checkRoads: true, maxSearch: 26 });
     if (p) {
-      horreoTransforms.push({ x: p.x, y: safeGroundY(p.x, p.z), z: p.z, yaw: ht.yaw, s: 1.0 });
+      const s = 1.0;
+      horreoTransforms.push({ x: p.x, y: safeGroundY(p.x, p.z), z: p.z, yaw: ht.yaw, s });
       occupiedProps.push({ x: p.x, z: p.z, r: 2.5 });
+      addBoxCollider(p.x, p.z, 1.75 * s, 1.05 * s, ht.yaw, 'horreo');
     }
   }
-  const dynamicSlices = [];
   const horreosGroup = buildInstancedPropGroup(assets, 'horreo', horreoTransforms, 'GalicianHorreos', dynamicSlices, true);
   group.add(horreosGroup);
 
   // ---------- 5. 6 Sprite-Stacked Benches around Praza da Constitución & Termas ----------
-  const plaza = landmarks?.plaza || { x: 0, z: -2 };
-  const termas = landmarks?.termas || { x: 36, z: -34 };
   const benchTargets = [
     { x: plaza.x - 3.6, z: plaza.z - 4.4, yaw: 0.0 },
     { x: plaza.x + 4.4, z: plaza.z - 4.2, yaw: -0.25 },
@@ -1186,27 +1650,168 @@ export function createSpriteStackedProps(
       checkRoads: false,
       checkDoors: true,
       doorDist: 2.6,
+      minPlazaDist: 2.8,
       maxSearch: 8,
     });
     if (p) {
-      benchTransforms.push({ x: p.x, y: safeGroundY(p.x, p.z), z: p.z, yaw: bt.yaw, s: 1.0 });
+      const s = 1.0;
+      benchTransforms.push({ x: p.x, y: safeGroundY(p.x, p.z), z: p.z, yaw: bt.yaw, s });
       occupiedProps.push({ x: p.x, z: p.z, r: 1.1 });
+      addBoxCollider(p.x, p.z, 1.02 * s, 0.46 * s, bt.yaw, 'bench');
     }
   }
   const benchesGroup = buildInstancedPropGroup(assets, 'bench_stack', benchTransforms, 'PrazaBenches', dynamicSlices, true);
   group.add(benchesGroup);
 
   // ---------- 6. Rotating Sprite-Stacked Barber Pole outside Barbería de Paco ----------
-  const bp = landmarks?.barberia_paco || { x: 32, z: -16 };
   const polePos = { x: bp.x + 1.55, z: bp.z + 0.55 };
-  const barberPoleObj = buildSinglePropGroup(assets, 'barber_pole_stack', 'BarberPolePaco', true);
+  const barberPoleObj = buildSinglePropGroup(assets, 'barber_pole_stack', 'BarberPolePaco', true, dynamicSlices);
   barberPoleObj.group.position.set(polePos.x, safeGroundY(polePos.x, polePos.z), polePos.z);
   group.add(barberPoleObj.group);
-  // Separate rotating spiral slices (indices 2..9) while pedestal & finial stay crisp
-  const barberSpinSlices = barberPoleObj.slices.slice(2, 10);
+  // Rotate ALL tri-step sub-slices of the spiral cylinder (slice indices 2..9) while base, collars & finial stay crisp
+  const barberSpinSlices = barberPoleObj.sliceEntries
+    .filter((e) => e.sliceIdx >= 2 && e.sliceIdx <= 9)
+    .map((e) => e.mesh);
   occupiedProps.push({ x: polePos.x, z: polePos.z, r: 0.6 });
+  addCircleCollider(polePos.x, polePos.z, 0.36, 'barber_pole');
 
-  // ---------- 7. 210 Sprite-Stacked Pines & Eucalyptus across Cuntis (100% sprite-stacked, zero polygonal cones) ----------
+  // ---------- 7. Urban Furniture (*Mobiliario Urbano*): Planters, Bollards, Trashbins ----------
+  // A. Carved Granite Flower Troughs (planter_stack, target ~8–10 instances)
+  const planterCandidates = [
+    // Praza da Constitución borders
+    { x: plaza.x - 5.4, z: plaza.z - 4.2, yaw: 0.0 },
+    { x: plaza.x + 6.2, z: plaza.z - 4.0, yaw: -0.1 },
+    { x: plaza.x - 5.2, z: plaza.z + 4.0, yaw: 0.05 },
+    { x: plaza.x + 6.0, z: plaza.z + 3.6, yaw: 0.0 },
+    // Casa do Concello facade flanks
+    { x: concello.x - 4.6, z: concello.z + 4.2, yaw: 0.0 },
+    { x: concello.x + 4.6, z: concello.z + 4.0, yaw: 0.0 },
+    { x: concello.x - 5.8, z: concello.z - 3.6, yaw: Math.PI * 0.5 },
+    // Igrexa de Santa María
+    { x: ig.x + 4.4, z: ig.z + 4.0, yaw: 0.15 },
+    { x: ig.x - 4.0, z: ig.z - 4.5, yaw: -0.2 },
+    // Termas de Cuntis terrace
+    { x: termas.x - 6.8, z: termas.z + 3.6, yaw: 0.4 },
+    { x: termas.x + 6.4, z: termas.z + 3.4, yaw: -0.4 },
+    { x: termas.x + 0.2, z: termas.z + 6.2, yaw: 0.0 },
+    // Fallbacks near Praza outer corners
+    { x: plaza.x + 7.4, z: plaza.z - 0.2, yaw: Math.PI * 0.5 },
+    { x: plaza.x - 6.8, z: plaza.z + 0.2, yaw: Math.PI * 0.5 },
+    { x: plaza.x + 0.8, z: plaza.z + 6.2, yaw: 0.0 },
+  ];
+  const planterTransforms = [];
+  const TARGET_PLANTERS = 10;
+  for (const pt of planterCandidates) {
+    if (planterTransforms.length >= TARGET_PLANTERS) break;
+    const p = findSafeSpot(pt.x, pt.z, 0.82, {
+      checkRoads: true,
+      roadMargin: 0.35,
+      checkDoors: true,
+      doorDist: 3.4,
+      minPlazaDist: 2.8,
+      maxSearch: 8,
+    });
+    if (p) {
+      const s = 1.0;
+      planterTransforms.push({ x: p.x, y: safeGroundY(p.x, p.z), z: p.z, yaw: pt.yaw, s });
+      occupiedProps.push({ x: p.x, z: p.z, r: 0.9 });
+      addBoxCollider(p.x, p.z, 0.68 * s, 0.44 * s, pt.yaw, 'planter');
+    }
+  }
+  group.add(buildInstancedPropGroup(assets, 'planter_stack', planterTransforms, 'GranitePlanters', dynamicSlices, true));
+
+  // B. Traditional Carved Granite Street Bollards (bollard_stack, target ~12–16 instances)
+  const bollardCandidates = [
+    // Pedestrian border of Praza da Constitución
+    { x: plaza.x - 4.8, z: plaza.z - 6.4 },
+    { x: plaza.x - 2.2, z: plaza.z - 6.4 },
+    { x: plaza.x + 0.4, z: plaza.z - 6.4 },
+    { x: plaza.x + 3.0, z: plaza.z - 6.4 },
+    { x: plaza.x + 5.6, z: plaza.z - 6.2 },
+    { x: plaza.x - 4.6, z: plaza.z + 6.0 },
+    { x: plaza.x - 1.8, z: plaza.z + 6.0 },
+    { x: plaza.x + 1.0, z: plaza.z + 6.0 },
+    { x: plaza.x + 3.8, z: plaza.z + 5.8 },
+    // Termas de Cuntis walkway border
+    { x: termas.x - 7.8, z: termas.z + 0.8 },
+    { x: termas.x - 6.2, z: termas.z - 1.2 },
+    { x: termas.x + 5.8, z: termas.z + 0.4 },
+    { x: termas.x + 7.4, z: termas.z + 2.2 },
+    { x: termas.x - 3.6, z: termas.z + 6.4 },
+    { x: termas.x + 3.6, z: termas.z + 6.4 },
+    // Ponte do Río Gallo approach
+    { x: puente.x + 5.2, z: puente.z - 3.4 },
+    { x: puente.x + 5.4, z: puente.z + 3.2 },
+    { x: puente.x + 8.0, z: puente.z - 3.2 },
+    { x: puente.x + 8.2, z: puente.z + 3.0 },
+    { x: puente.x - 5.2, z: puente.z - 3.2 },
+    { x: puente.x - 5.4, z: puente.z + 3.2 },
+    { x: puente.x + 10.6, z: puente.z - 3.0 },
+    { x: puente.x + 10.8, z: puente.z + 2.8 },
+    // Extra plaza perimeter fallbacks
+    { x: concello.x + 6.2, z: concello.z + 3.8 },
+    { x: concello.x + 6.2, z: concello.z - 3.4 },
+  ];
+  const bollardTransforms = [];
+  const TARGET_BOLLARDS = 16;
+  for (const bt of bollardCandidates) {
+    if (bollardTransforms.length >= TARGET_BOLLARDS) break;
+    const p = findSafeSpot(bt.x, bt.z, 0.42, {
+      checkRoads: true,
+      roadMargin: 0.15,
+      checkDoors: true,
+      doorDist: 3.4,
+      minPlazaDist: 2.8,
+      maxSearch: 7,
+    });
+    if (p) {
+      const s = 1.0;
+      bollardTransforms.push({ x: p.x, y: safeGroundY(p.x, p.z), z: p.z, yaw: 0, s });
+      occupiedProps.push({ x: p.x, z: p.z, r: 0.55 });
+      addCircleCollider(p.x, p.z, 0.28 * s, 'bollard');
+    }
+  }
+  group.add(buildInstancedPropGroup(assets, 'bollard_stack', bollardTransforms, 'GraniteBollards', dynamicSlices, true));
+
+  // C. Vintage Cast-Iron & Dark-Green Litter Bins (trashbin_stack, target ~6–8 instances)
+  const trashbinCandidates = [];
+  // Neatly paired beside each placed bench
+  for (const b of benchTransforms) {
+    const sideX = Math.cos(b.yaw) * 1.62;
+    const sideZ = -Math.sin(b.yaw) * 1.62;
+    trashbinCandidates.push({ x: b.x + sideX, z: b.z + sideZ, yaw: b.yaw });
+  }
+  // Extra plaza & landmark corner spots
+  trashbinCandidates.push(
+    { x: plaza.x + 7.2, z: plaza.z + 5.0, yaw: 0.0 },
+    { x: plaza.x - 6.8, z: plaza.z - 5.2, yaw: Math.PI },
+    { x: concello.x + 5.4, z: concello.z + 5.4, yaw: 0.0 },
+    { x: ig.x + 5.2, z: ig.z + 1.8, yaw: -Math.PI * 0.5 },
+    { x: puente.x + 6.4, z: puente.z + 4.4, yaw: 0.0 },
+    { x: termas.x + 5.2, z: termas.z + 5.2, yaw: -0.4 }
+  );
+  const trashbinTransforms = [];
+  const TARGET_TRASHBINS = 8;
+  for (const tt of trashbinCandidates) {
+    if (trashbinTransforms.length >= TARGET_TRASHBINS) break;
+    const p = findSafeSpot(tt.x, tt.z, 0.48, {
+      checkRoads: true,
+      roadMargin: 0.2,
+      checkDoors: true,
+      doorDist: 3.4,
+      minPlazaDist: 2.8,
+      maxSearch: 7,
+    });
+    if (p) {
+      const s = 1.0;
+      trashbinTransforms.push({ x: p.x, y: safeGroundY(p.x, p.z), z: p.z, yaw: tt.yaw, s });
+      occupiedProps.push({ x: p.x, z: p.z, r: 0.62 });
+      addCircleCollider(p.x, p.z, 0.30 * s, 'trashbin');
+    }
+  }
+  group.add(buildInstancedPropGroup(assets, 'trashbin_stack', trashbinTransforms, 'MunicipalTrashbins', dynamicSlices, true));
+
+  // ---------- 8. 210 Sprite-Stacked Pines & Eucalyptus across Cuntis (100% sprite-stacked, zero polygonal cones) ----------
   const rng = mulberry32(4242);
   const pineTransforms = [];
   const eucTransforms = [];
@@ -1235,6 +1840,8 @@ export function createSpriteStackedProps(
     if (kind === 'pine') pineTransforms.push(tr);
     else eucTransforms.push(tr);
     occupiedProps.push({ x, z, r: 2.3 });
+    // TRUNK-ONLY circle collider so Brais walks naturally under branches!
+    addCircleCollider(x, z, 0.44 * s, 'tree_trunk');
     return true;
   };
 
@@ -1302,19 +1909,6 @@ export function createSpriteStackedProps(
   group.add(buildInstancedPropGroup(assets, 'pine_stack', pineTransforms, 'StackedPines', dynamicSlices, true));
   group.add(buildInstancedPropGroup(assets, 'eucalyptus_stack', eucTransforms, 'StackedEucalyptus', dynamicSlices, true));
 
-  // Also register all non-tree stacked slice meshes inside `group` for distance/pitch compression
-  group.traverse((obj) => {
-    if (!obj.isMesh || obj.geometry === assets.shadowGeo) return;
-    if (dynamicSlices.some((d) => d.mesh === obj)) return;
-    if (obj.isInstancedMesh) {
-      // Infer baseSliceY from first instance offset vs average, or use gentle scale on group
-      return;
-    }
-    if (obj.position.y > 0.08 && obj.rotation.x < -1.0) {
-      dynamicSlices.push({ mesh: obj, baseY: obj.position.y, isOffset: false });
-    }
-  });
-
   // ---------- Lifecycle Methods ----------
   let disposed = false;
   let lastStackScale = 1.0;
@@ -1323,21 +1917,33 @@ export function createSpriteStackedProps(
     if (disposed || !group.visible) return;
     const t = typeof elapsed === 'number' ? elapsed : 0;
 
-    // Spin the red/white/blue barber pole slices outside Barbería de Paco!
+    // Spin all tri-step spiral slices of the red/white/blue barber pole outside Barbería de Paco!
     const spinSpeed = 3.2;
     for (let i = 0; i < barberSpinSlices.length; i++) {
       barberSpinSlices[i].rotation.y = t * spinSpeed;
     }
 
-    // Subtle shimmer on Fonte dos Catro Canos turquoise water jets
+    // Animated Fonte dos Catro Canos water jets, concentric splash rings & sparkling surface
+    jetTex.offset.y = -(t * 2.3) % 1;
+    shimmerDisc.rotation.y = t * 0.26;
+    shimmerMat.opacity = 0.48 + 0.16 * Math.sin(t * 2.4);
+    glintDisc.rotation.y = -t * 0.19;
+    glintMat.opacity = 0.55 + 0.28 * Math.sin(t * 4.1 + 0.8);
+
     for (let i = 0; i < fonteJets.length; i++) {
       const fj = fonteJets[i];
-      const wave = 0.5 + 0.5 * Math.sin(t * 7.2 + fj.phase);
-      fj.mesh.scale.y = 0.88 + wave * 0.24;
-      fj.mesh.material.opacity = 0.52 + wave * 0.32;
+      const wave = 0.5 + 0.5 * Math.sin(t * 8.4 + fj.phase);
+      fj.mat.opacity = 0.68 + wave * 0.24;
+    }
+    for (let i = 0; i < fonteSplashes.length; i++) {
+      const sp = fonteSplashes[i];
+      const p = (t * 1.45 + sp.phase) % 1.0;
+      const sc = 0.40 + p * 0.78;
+      sp.mesh.scale.set(sc, 1, sc);
+      sp.mat.opacity = Math.sin(p * Math.PI) * 0.85;
     }
 
-    // Dynamically adjust vertical slice spacing based on camera height & distance
+    // Keep true volumetric sprite-stack height (0.95..1.06) — never pancaked/squashed!
     if (camera?.position && focusPos) {
       const dx = camera.position.x - focusPos.x;
       const dy = Math.max(0.5, camera.position.y - focusPos.y);
@@ -1345,18 +1951,22 @@ export function createSpriteStackedProps(
       const dist = Math.hypot(dx, dy, dz);
       const pitchSin = Math.max(0.15, Math.min(1.0, dy / Math.max(1, dist)));
       const distFactor = Math.max(0, Math.min(1, (dist - 10) / 34));
-      const blend = Math.max(0, Math.min(1, Math.max((pitchSin - 0.3) / 0.45, distFactor * 0.8)));
-      const targetScale = 0.62 + 0.38 * blend;
-      if (Math.abs(targetScale - lastStackScale) > 0.004) {
+      const blend = Math.max(0, Math.min(1, Math.max((pitchSin - 0.25) / 0.50, distFactor * 0.75)));
+      const targetScale = 0.95 + 0.11 * blend;
+      if (Math.abs(targetScale - lastStackScale) > 0.003) {
         lastStackScale = targetScale;
         for (let i = 0; i < dynamicSlices.length; i++) {
           const rec = dynamicSlices[i];
           if (rec.isOffset) {
-            rec.mesh.position.y = (targetScale - 1.0) * rec.baseY;
+            rec.mesh.position.y = (targetScale - 1.0) * (rec.baseY - rec.yMin);
           } else {
-            rec.mesh.position.y = rec.baseY * targetScale;
+            rec.mesh.position.y = rec.yMin + (rec.baseY - rec.yMin) * targetScale;
           }
         }
+        // Keep Fonte water FX anchored seamlessly to the bronze spouts & water basin surface
+        const fonteYMin = assets.variants.fonte.spec.yMin;
+        const spoutScale = (0.08 + (1.58 - fonteYMin) * targetScale) / 1.58;
+        fonteWaterGroup.scale.y = spoutScale;
       }
     }
 
@@ -1370,15 +1980,22 @@ export function createSpriteStackedProps(
   function dispose() {
     if (disposed) return;
     disposed = true;
-    for (const fj of fonteJets) {
-      fj.mesh.material.dispose();
-    }
+    for (const fj of fonteJets) fj.mat.dispose();
+    for (const sp of fonteSplashes) sp.mat.dispose();
+    shimmerMat.dispose();
+    glintMat.dispose();
     jetGeo.dispose();
-    jetMat.dispose();
+    jetTex.dispose();
+    splashGeo.dispose();
+    splashTex.dispose();
+    shimmerGeo.dispose();
+    shimmerTex.dispose();
+    glintGeo.dispose();
+    glintTex.dispose();
     if (group.parent) group.parent.remove(group);
     group.clear();
     releaseSharedAssets();
   }
 
-  return { group, update, setVisible, dispose };
+  return { group, update, setVisible, dispose, colliders };
 }

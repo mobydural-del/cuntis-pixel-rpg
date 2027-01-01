@@ -370,7 +370,7 @@ export function createRPGHUD(callbacks = {}) {
   rowOrbit.append(orbitVal, orbitBtns);
 
   const rowTilt = el('div', 'rpg-cam-row');
-  const tiltVal = el('span', '', { text: 'Tilt: 35°' });
+  const tiltVal = el('span', '', { text: 'Tilt: 47°' });
   const tiltBtns = el('div', 'rpg-cam-btns');
   const tiltDownBtn = el('button', 'rpg-btn', { type: 'button', text: '▼', title: 'Baixar cámara (↓)' });
   const tiltUpBtn = el('button', 'rpg-btn', { type: 'button', text: '▲', title: 'Subir cámara (↑)' });
@@ -378,13 +378,13 @@ export function createRPGHUD(callbacks = {}) {
   rowTilt.append(tiltVal, tiltBtns);
 
   const rowFov = el('div', 'rpg-cam-row');
-  const fovVal = el('span', '', { text: 'FOV: 38°' });
+  const fovVal = el('span', '', { text: 'FOV: 34°' });
   const fovSlider = el('input', 'rpg-cam-slider');
   fovSlider.type = 'range';
   fovSlider.min = '24';
   fovSlider.max = '78';
   fovSlider.step = '1';
-  fovSlider.value = '38';
+  fovSlider.value = '34';
   rowFov.append(fovVal, fovSlider);
 
   const rowCamActions = el('div', 'rpg-cam-row');
